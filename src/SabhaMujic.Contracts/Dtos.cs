@@ -40,9 +40,6 @@ public sealed record QueueDto(IReadOnlyList<QueueItemDto> Items, int CurrentInde
 {
     /// <summary>Changes every time the service starts. Clients reset revision tracking when it changes.</summary>
     public Guid ServerEpoch { get; init; }
-
-    /// <summary>Where the sound is going right now (contract 3). Null from a service that does not report it.</summary>
-    public AudioOutputStateDto? AudioOutput { get; init; }
 }
 
 /// <summary>How the chosen audio output is being honoured.</summary>
@@ -88,6 +85,9 @@ public sealed record PlaybackStateDto(
 {
     /// <summary>Changes every time the service starts. Clients reset revision tracking when it changes.</summary>
     public Guid ServerEpoch { get; init; }
+
+    /// <summary>Where the sound is going right now (contract 3). Null from a service that does not report it.</summary>
+    public AudioOutputStateDto? AudioOutput { get; init; }
 }
 
 public sealed record UserDto(Guid Id, string UserName, Role Role, DateTimeOffset CreatedAt);
