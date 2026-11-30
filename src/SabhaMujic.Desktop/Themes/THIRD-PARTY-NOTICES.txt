@@ -9,7 +9,7 @@ No third-party icon artwork is included.
   crossfade, audio output, warning, refresh, the window caption buttons, the admin sliders and the extra chevrons) were
   drawn for SabhaMujic on the same 24x24 grid.
 
-The icon font previously used (Segoe MDL2 Assets, part of Windows) is no longer referenced.
+The Windows icon font used before is no longer referenced.
 
 If an icon is ever copied from an outside set, add its name, licence and copyright notice here. For example, Lucide is
 ISC-licensed and requires the copyright and permission notice to be kept.
