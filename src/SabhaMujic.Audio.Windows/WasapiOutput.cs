@@ -278,7 +278,16 @@ public sealed class WasapiOutput : ISelectableAudioOutput
                 }
 
                 bool timedPoll = !signalled;
-                Reevaluate();
+                try
+                {
+                    Reevaluate();
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    // Device work already reports its own failures; anything else must not end recovery for good.
+                    LastError = $"Audio device re-evaluation failed ({ex.GetType().Name}: {ex.Message}).";
+                }
+
                 lock (_gate)
                 {
                     _poll = _state.Status == AudioOutputStatus.Ok ? MinPoll
@@ -383,6 +392,11 @@ public sealed class WasapiOutput : ISelectableAudioOutput
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 LastError = $"Windows audio is unavailable ({ex.GetType().Name}: {ex.Message}).";
+                if (_player is not null)
+                {
+                    return; // a stream that still plays is kept; the next notification or poll looks again
+                }
+
                 devices = [];
             }
 
