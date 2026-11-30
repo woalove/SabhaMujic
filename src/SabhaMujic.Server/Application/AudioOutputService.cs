@@ -140,18 +140,25 @@ public sealed class AudioOutputService : IDisposable
                 break;
         }
 
-        if (state.PreferredDeviceId is { } id && state.PreferredDeviceName is { } name)
+        if (state.PreferredDeviceId is not null && state.PreferredDeviceName is not null)
         {
-            _ = Task.Run(() => RememberNameAsync(id, name));
+            _ = Task.Run(RememberCurrentNameAsync);
         }
     }
 
-    private async Task RememberNameAsync(string id, string name)
+    /// <summary>
+    /// Saves the chosen device's current friendly name. It reads the output's state when it runs (under the gate) rather
+    /// than the state of the event that scheduled it: several of these can be queued by quick changes (device removed, then
+    /// re-added under a new name) and run in any order, and the last one to run must not write back an older name.
+    /// </summary>
+    private async Task RememberCurrentNameAsync()
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_savedId is null || !AudioOutputRouting.IdComparer.Equals(_savedId, id) || _savedName == name)
+            var current = _output?.OutputState;
+            if (current?.PreferredDeviceId is not { } id || current.PreferredDeviceName is not { } name
+                || _savedId is null || !AudioOutputRouting.IdComparer.Equals(_savedId, id) || _savedName == name)
             {
                 return;
             }
