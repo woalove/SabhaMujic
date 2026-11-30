@@ -4,13 +4,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SabhaMujic.Client;
 using SabhaMujic.Contracts;
+using SabhaMujic.Desktop.ViewModels.Editing;
 using SabhaMujic.Desktop.ViewModels.Infrastructure;
 
 namespace SabhaMujic.Desktop.ViewModels.Admin;
 
 /// <summary>
 /// Admin: edit track metadata and categories (tags: any number per track), delete tracks, override or reset the Smart
-/// Loop region, re-run analysis.
+/// Loop region, re-run analysis. Title, artist and category ticks save themselves (<see cref="Editor"/>, one row: the
+/// selected track); there is no Save button.
 /// </summary>
 public sealed partial class TracksAdminViewModel : ViewModelBase
 {
@@ -26,12 +28,19 @@ public sealed partial class TracksAdminViewModel : ViewModelBase
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _ui = ui ?? throw new ArgumentNullException(nameof(ui));
         _searchDebouncer = new Debouncer(ui.Scheduler, LibraryViewModel.SearchDebounce);
+        Editor = new TrackEditGrid(client, ui, TrackEditMode.Single);
+        Editor.ErrorRaised += message => ErrorMessage = message;
+        Editor.TrackSaved += ReplaceTrack;
     }
 
     public ObservableCollection<TrackDto> Tracks { get; } = [];
 
-    /// <summary>Every category, checked when the selected track has it (multi-select).</summary>
-    public ObservableCollection<CategoryChoice> EditCategories { get; } = [];
+    /// <summary>The selected track's autosaving editor (one row; its columns are every category).</summary>
+    public TrackEditGrid Editor { get; }
+
+    /// <summary>The selected track's title and artist boxes and category ticks (null when nothing is selected).</summary>
+    [ObservableProperty]
+    public partial TrackEditState? Selected { get; private set; }
 
     [ObservableProperty]
     public partial string SearchText { get; set; } = "";
@@ -41,21 +50,10 @@ public sealed partial class TracksAdminViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelection), nameof(AnalysisText), nameof(CurrentLoopText))]
-    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(DeleteCommand), nameof(SaveLoopCommand),
-        nameof(UseAutomaticLoopCommand), nameof(ReanalyzeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SaveLoopCommand), nameof(UseAutomaticLoopCommand), nameof(ReanalyzeCommand))]
     public partial TrackDto? SelectedTrack { get; set; }
 
     public bool HasSelection => SelectedTrack is not null;
-
-    // Metadata editor.
-    [ObservableProperty]
-    public partial string EditTitle { get; set; } = "";
-
-    [ObservableProperty]
-    public partial string EditArtist { get; set; } = "";
-
-    /// <summary>The checked categories, in category order.</summary>
-    public IReadOnlyList<Guid> EditCategoryIds => EditCategories.Where(c => c.IsSelected).Select(c => c.Id).ToArray();
 
     // Loop override editor (seconds).
     [ObservableProperty]
@@ -128,20 +126,14 @@ public sealed partial class TracksAdminViewModel : ViewModelBase
         }
     }
 
+    /// <summary>The category columns (the tick list under the title and artist).</summary>
     public void SetCategories(IReadOnlyList<CategoryDto> categories)
     {
         ArgumentNullException.ThrowIfNull(categories);
-        // Keep unsaved ticks across a refresh of the list; new categories start unticked.
-        var ticked = EditCategories.Count == 0 ? SelectedTrack?.CategoryIds.ToHashSet() ?? [] : EditCategoryIds.ToHashSet();
-        EditCategories.Clear();
-        var position = 0;
-        foreach (var c in categories.OrderBy(c => c.SortOrder))
-        {
-            EditCategories.Add(new CategoryChoice(c.Id, c.Name, ticked.Contains(c.Id), TagColors.ForPosition(position++)));
-        }
+        Editor.ApplyColumns(categories);
     }
 
-    /// <summary>"New category" next to the checklist: creates it and ticks it for the selected track (saved with Save).</summary>
+    /// <summary>"New category" next to the ticks: creates it and ticks it for the selected track (saved at once).</summary>
     [RelayCommand]
     private async Task NewCategoryAsync()
     {
@@ -151,34 +143,26 @@ public sealed partial class TracksAdminViewModel : ViewModelBase
             return;
         }
 
-        await TryAsync(async () =>
-        {
-            var created = await _client.Admin.CreateCategoryAsync(name.Trim()).ConfigureAwait(true);
-            if (EditCategories.All(c => c.Id != created.Id))
-            {
-                EditCategories.Add(new CategoryChoice(created.Id, created.Name, isSelected: SelectedTrack is not null,
-                    TagColors.ForPosition(EditCategories.Count)));
-            }
-        }).ConfigureAwait(true);
+        ErrorMessage = null;
+        await Editor.CreateCategoryAsync(name.Trim(), Selected).ConfigureAwait(true);
     }
 
     public Task<bool> LoadAsync() => TryAsync(SearchAsync, clearError: false);
 
     partial void OnSearchTextChanged(string value) => _searchDebouncer.Trigger(() => Run(SearchAsync));
 
-    partial void OnSelectedTrackChanged(TrackDto? value)
+    partial void OnSelectedTrackChanged(TrackDto? oldValue, TrackDto? newValue)
     {
-        EditTitle = value?.Title ?? "";
-        EditArtist = value?.Artist ?? "";
-        var tags = value?.CategoryIds.ToHashSet() ?? [];
-        foreach (var choice in EditCategories)
-        {
-            choice.IsSelected = tags.Contains(choice.Id);
-        }
+        // The same track coming back from a save or a live update merges into the editor (a box being typed in is kept).
+        Editor.SetRows(newValue is null ? [] : [newValue]);
+        Selected = Editor.Rows.FirstOrDefault()?.State;
 
-        LoopStart = value?.Loop?.StartSeconds ?? 0;
-        LoopEnd = value?.Loop?.EndSeconds ?? value?.DurationSeconds ?? 0;
-        LoopCrossfade = value?.Loop?.CrossfadeSeconds ?? 0.2;
+        if (oldValue?.Id != newValue?.Id || oldValue?.Loop != newValue?.Loop || oldValue?.DurationSeconds != newValue?.DurationSeconds)
+        {
+            LoopStart = newValue?.Loop?.StartSeconds ?? 0;
+            LoopEnd = newValue?.Loop?.EndSeconds ?? newValue?.DurationSeconds ?? 0;
+            LoopCrossfade = newValue?.Loop?.CrossfadeSeconds ?? 0.2;
+        }
     }
 
     [RelayCommand]
@@ -186,45 +170,20 @@ public sealed partial class TracksAdminViewModel : ViewModelBase
 
     private bool CanSave() => SelectedTrack is not null;
 
-    [RelayCommand(CanExecute = nameof(CanSave))]
-    private Task SaveAsync()
+    /// <summary>"Delete track…" (editor button or the list's row menu). Asks first, naming the track.</summary>
+    [RelayCommand]
+    private async Task DeleteAsync(TrackDto? track)
     {
-        if (SelectedTrack is not { } track)
-        {
-            return Task.CompletedTask;
-        }
-
-        if (string.IsNullOrWhiteSpace(EditTitle))
-        {
-            ErrorMessage = "The title can't be empty.";
-            return Task.CompletedTask;
-        }
-
-        var update = new TrackUpdateDto(
-            track.Id,
-            EditTitle.Trim(),
-            string.IsNullOrWhiteSpace(EditArtist) ? null : EditArtist.Trim(),
-            EditCategoryIds);
-        return TryAsync(async () =>
-        {
-            var updated = await _client.Admin.UpdateTrackAsync(update).ConfigureAwait(true);
-            ReplaceTrack(updated);
-            StatusMessage = "Saved.";
-        });
-    }
-
-    [RelayCommand(CanExecute = nameof(CanSave))]
-    private async Task DeleteAsync()
-    {
-        if (SelectedTrack is not { } track)
+        track ??= SelectedTrack;
+        if (track is null)
         {
             return;
         }
 
         var confirmed = await _ui.Dialogs.ConfirmAsync(
             "Delete track",
-            $"Permanently delete \"{track.Title}\" from the library? It is also removed from playlists and the queue.",
-            "Delete").ConfigureAwait(true);
+            $"Delete \"{track.Title}\" from the library? It is also removed from playlists and the queue. This can't be undone.",
+            "Delete track").ConfigureAwait(true);
         if (!confirmed)
         {
             return;
@@ -233,9 +192,18 @@ public sealed partial class TracksAdminViewModel : ViewModelBase
         await TryAsync(async () =>
         {
             await _client.Admin.DeleteTrackAsync(track.Id).ConfigureAwait(true);
-            Tracks.Remove(track);
-            SelectedTrack = null;
-            StatusMessage = "Deleted.";
+            var row = Tracks.FirstOrDefault(t => t.Id == track.Id);
+            if (row is not null)
+            {
+                Tracks.Remove(row);
+            }
+
+            if (SelectedTrack?.Id == track.Id)
+            {
+                SelectedTrack = null;
+            }
+
+            StatusMessage = $"Deleted \"{track.Title}\".";
         }).ConfigureAwait(true);
     }
 

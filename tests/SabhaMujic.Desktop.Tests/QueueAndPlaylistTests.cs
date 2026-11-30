@@ -171,12 +171,17 @@ public class PlaylistsViewModelTests
     public async Task Rename_updates_the_row()
     {
         await LoadAndSelectAsync();
-        _ui.Dialogs.PromptResults.Enqueue("Sunday Sabha");
 
-        await _vm.RenameCommand.ExecuteAsync(null);
+        // The name box saves after a pause in typing (no Rename dialog).
+        _vm.SelectedPlaylist!.NameField.Text = "Sunday Sab";
+        _vm.SelectedPlaylist.NameField.Text = "Sunday Sabha";
+        _ui.Scheduler.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Empty(_client.CallsTo("RenamePlaylistAsync"));
+        _ui.Scheduler.Advance(AutosaveField.DefaultIdleDelay);
 
         Assert.Equal([_sunday.Id, "Sunday Sabha"], _client.CallsTo("RenamePlaylistAsync").Single().Args);
         Assert.Equal("Sunday Sabha", _vm.Playlists.Single().Name);
+        Assert.Equal(SaveState.Saved, _vm.SelectedPlaylist.NameField.State);
     }
 
     [Fact]
@@ -247,10 +252,12 @@ public class PlaylistsViewModelTests
     {
         await LoadAndSelectAsync();
         _client.Playlists.Items.Clear(); // deleted elsewhere
-        _ui.Dialogs.PromptResults.Enqueue("New name");
 
-        await _vm.RenameCommand.ExecuteAsync(null);
+        _vm.SelectedPlaylist!.NameField.Text = "New name";
+        _vm.SelectedPlaylist.NameField.Commit();
 
         Assert.Equal(ErrorMessages.For(ErrorCode.NotFound), _vm.ErrorMessage);
+        Assert.Equal("Sunday", _vm.SelectedPlaylist.NameField.Text); // reverted
+        Assert.Equal(SaveState.Failed, _vm.SelectedPlaylist.NameField.State);
     }
 }

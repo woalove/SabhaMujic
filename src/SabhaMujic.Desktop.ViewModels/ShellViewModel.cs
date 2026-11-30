@@ -182,7 +182,13 @@ public sealed partial class ShellViewModel : ViewModelBase, IAsyncDisposable
     public string AccountInitial =>
         Session?.UserName is { Length: > 0 } name ? char.ToUpper(name.TrimStart()[0], System.Globalization.CultureInfo.CurrentCulture).ToString() : "";
 
-    partial void OnSessionChanged(SessionDto? value) => Library.CanManageCategories = value?.Role == Role.Admin;
+    /// <summary>Administrator-only parts of the player (edit mode, deleting) follow the session; signing out leaves edit mode.</summary>
+    partial void OnSessionChanged(SessionDto? value)
+    {
+        var admin = value?.Role == Role.Admin;
+        Library.CanManageCategories = admin;
+        Playlists.CanEdit = admin;
+    }
 
     public bool IsSignedIn => Session is not null;
 

@@ -7,7 +7,40 @@ using SabhaMujic.Desktop.ViewModels.Infrastructure;
 
 namespace SabhaMujic.Desktop.ViewModels.Admin;
 
-/// <summary>Admin: create, rename, delete and reorder categories, and choose each category's tracks ("Add tracks…").</summary>
+/// <summary>One category on Admin › Categories: an autosaving name box, its dot colour and track count.</summary>
+public sealed partial class CategoryAdminRow : ObservableObject
+{
+    internal CategoryAdminRow(CategoryDto dto, TagColor color, AutosaveField nameField)
+    {
+        Dto = dto;
+        Color = color;
+        NameField = nameField;
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Id), nameof(Name), nameof(TrackCount), nameof(TrackCountText))]
+    public partial CategoryDto Dto { get; internal set; }
+
+    public Guid Id => Dto.Id;
+
+    /// <summary>The saved name.</summary>
+    public string Name => Dto.Name;
+
+    public int TrackCount => Dto.TrackCount;
+
+    public string TrackCountText => TrackCount == 1 ? "1 track" : $"{TrackCount} tracks";
+
+    [ObservableProperty]
+    public partial TagColor Color { get; internal set; }
+
+    /// <summary>Rename by typing: saves on Enter, lost focus or a pause in typing; Esc goes back.</summary>
+    public AutosaveField NameField { get; }
+}
+
+/// <summary>
+/// Admin: create, rename (autosaved, inline), delete and reorder categories, and choose each category's tracks
+/// ("Add tracks…").
+/// </summary>
 public sealed partial class CategoriesAdminViewModel : ViewModelBase
 {
     private readonly ISabhaClient _client;
@@ -20,10 +53,10 @@ public sealed partial class CategoriesAdminViewModel : ViewModelBase
     }
 
     /// <summary>Categories in display order.</summary>
-    public ObservableCollection<CategoryDto> Categories { get; } = [];
+    public ObservableCollection<CategoryAdminRow> Categories { get; } = [];
 
     [ObservableProperty]
-    public partial CategoryDto? SelectedCategory { get; set; }
+    public partial CategoryAdminRow? SelectedCategory { get; set; }
 
     /// <summary>Raised after categories were loaded, so other sections can refresh their pickers.</summary>
     public event Action<IReadOnlyList<CategoryDto>>? CategoriesLoaded;
@@ -48,29 +81,7 @@ public sealed partial class CategoriesAdminViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task RenameAsync(CategoryDto? category)
-    {
-        category ??= SelectedCategory;
-        if (category is null)
-        {
-            return;
-        }
-
-        var name = await _ui.Dialogs.PromptTextAsync("Rename category", "New name:", category.Name).ConfigureAwait(true);
-        if (string.IsNullOrWhiteSpace(name) || name.Trim() == category.Name)
-        {
-            return;
-        }
-
-        await TryAsync(async () =>
-        {
-            await _client.Admin.RenameCategoryAsync(category.Id, name.Trim()).ConfigureAwait(true);
-            await ReloadAsync().ConfigureAwait(true);
-        }).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private async Task DeleteAsync(CategoryDto? category)
+    private async Task DeleteAsync(CategoryAdminRow? category)
     {
         category ??= SelectedCategory;
         if (category is null)
@@ -80,8 +91,8 @@ public sealed partial class CategoriesAdminViewModel : ViewModelBase
 
         var confirmed = await _ui.Dialogs.ConfirmAsync(
             "Delete category",
-            $"Delete the category \"{category.Name}\"? Its {category.TrackCount} track(s) stay in the library without a category.",
-            "Delete").ConfigureAwait(true);
+            $"Delete the category \"{category.Name}\"? {LibraryViewModel.DeleteCategoryExplanation}",
+            "Delete category").ConfigureAwait(true);
         if (!confirmed)
         {
             return;
@@ -99,7 +110,7 @@ public sealed partial class CategoriesAdminViewModel : ViewModelBase
     /// (<see cref="IAdminApi.SetCategoryTracksAsync"/>) and keeps each track's other categories.
     /// </summary>
     [RelayCommand]
-    private async Task AddTracksAsync(CategoryDto? category)
+    private async Task AddTracksAsync(CategoryAdminRow? category)
     {
         category ??= SelectedCategory;
         if (category is null)
@@ -124,12 +135,12 @@ public sealed partial class CategoriesAdminViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private Task MoveUpAsync(CategoryDto? category) => MoveAsync(category ?? SelectedCategory, -1);
+    private Task MoveUpAsync(CategoryAdminRow? category) => MoveAsync(category ?? SelectedCategory, -1);
 
     [RelayCommand]
-    private Task MoveDownAsync(CategoryDto? category) => MoveAsync(category ?? SelectedCategory, +1);
+    private Task MoveDownAsync(CategoryAdminRow? category) => MoveAsync(category ?? SelectedCategory, +1);
 
-    private Task MoveAsync(CategoryDto? category, int delta)
+    private Task MoveAsync(CategoryAdminRow? category, int delta)
     {
         if (category is null)
         {
@@ -157,14 +168,52 @@ public sealed partial class CategoriesAdminViewModel : ViewModelBase
     private async Task ReloadAsync()
     {
         var selected = SelectedCategory?.Id;
-        var list = await _client.Library.GetCategoriesAsync().ConfigureAwait(true);
-        Categories.Clear();
-        foreach (var c in list.OrderBy(c => c.SortOrder))
+        var list = (await _client.Library.GetCategoriesAsync().ConfigureAwait(true)).OrderBy(c => c.SortOrder).ToArray();
+
+        // Keep the row objects, so a name being typed survives a refresh caused by someone else's change.
+        var existing = Categories.ToDictionary(c => c.Id);
+        var target = new List<CategoryAdminRow>(list.Length);
+        for (var i = 0; i < list.Length; i++)
         {
-            Categories.Add(c);
+            var dto = list[i];
+            if (existing.TryGetValue(dto.Id, out var row))
+            {
+                row.Dto = dto;
+                row.Color = TagColors.ForPosition(i);
+                row.NameField.ApplyServerValue(dto.Name);
+            }
+            else
+            {
+                row = CreateRow(dto, TagColors.ForPosition(i));
+            }
+
+            target.Add(row);
         }
 
+        CollectionSync.Sync(Categories, target);
         SelectedCategory = Categories.FirstOrDefault(c => c.Id == selected);
-        CategoriesLoaded?.Invoke(Categories.ToArray());
+        CategoriesLoaded?.Invoke(list);
+    }
+
+    private CategoryAdminRow CreateRow(CategoryDto dto, TagColor color)
+    {
+        CategoryAdminRow? row = null;
+        var field = new AutosaveField(_ui.Scheduler, dto.Name, async name =>
+        {
+            try
+            {
+                var renamed = await _client.Admin.RenameCategoryAsync(dto.Id, name).ConfigureAwait(true);
+                row!.Dto = row.Dto with { Name = renamed.Name };
+                CategoriesLoaded?.Invoke(Categories.Select(c => c.Dto).ToArray());
+                return SaveOutcome.Success(renamed.Name);
+            }
+            catch (Exception ex)
+            {
+                return SaveOutcome.Failure(ErrorMessages.For(ex));
+            }
+        }, what: "The category name");
+        field.SaveFailed += message => ErrorMessage = message;
+        row = new CategoryAdminRow(dto, color, field);
+        return row;
     }
 }

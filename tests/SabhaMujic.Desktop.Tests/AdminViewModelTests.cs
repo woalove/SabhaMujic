@@ -92,12 +92,16 @@ public class CategoriesAndTracksAdminTests
         Assert.Equal("Bhajan", _client.CallsTo("CreateCategoryAsync").Single().Args[0]);
         Assert.Equal("Bhajan", vm.SelectedCategory?.Name);
 
-        _ui.Dialogs.PromptResults.Enqueue("A2");
-        await vm.RenameCommand.ExecuteAsync(a);
+        // Renaming is typing in the row's name box: it saves on Enter (no Rename dialog, no Save button).
+        var rowA = vm.Categories.Single(x => x.Id == a.Id);
+        rowA.NameField.Text = "A2";
+        rowA.NameField.Commit();
         Assert.Equal([a.Id, "A2"], _client.CallsTo("RenameCategoryAsync").Single().Args);
+        Assert.Equal("A2", rowA.Name);
 
-        await vm.DeleteCommand.ExecuteAsync(a);
+        await vm.DeleteCommand.ExecuteAsync(rowA);
         Assert.Equal(a.Id, _client.CallsTo("DeleteCategoryAsync").Single().Args[0]);
+        Assert.Contains("confirm:Delete category", _ui.Dialogs.Asked);
     }
 
     [Fact]
@@ -113,21 +117,24 @@ public class CategoriesAndTracksAdminTests
         await vm.LoadAsync();
 
         vm.SelectedTrack = vm.Tracks.Single();
-        Assert.Equal(["Bhajan", "Kirtan", "Dhun"], vm.EditCategories.Select(c => c.Name));
-        Assert.Equal([bhajan.Id], vm.EditCategoryIds);
+        var editor = Assert.IsType<SabhaMujic.Desktop.ViewModels.Editing.TrackEditState>(vm.Selected);
+        Assert.Equal(["Bhajan", "Kirtan", "Dhun"], editor.Cells.Select(c => c.Column.Name));
+        Assert.Equal([true, false, false], editor.Cells.Select(c => c.IsAssigned));
 
-        vm.EditCategories.Single(c => c.Id == dhun.Id).IsSelected = true;
-        vm.EditCategories.Single(c => c.Id == kirtan.Id).IsSelected = true;
-        vm.SetCategories(_client.Library.Categories); // a refresh keeps unsaved ticks
-        await vm.SaveCommand.ExecuteAsync(null);
+        // Each tick saves at once, for this one track and this one category.
+        editor.Cells.Single(c => c.Column.Id == dhun.Id).IsAssigned = true;
+        editor.Cells.Single(c => c.Column.Id == kirtan.Id).IsAssigned = true;
+        vm.SetCategories(_client.Library.Categories); // a refresh keeps the ticks
+        Assert.Equal([true, true, true], editor.Cells.Select(c => c.IsAssigned));
 
-        var sent = Assert.IsType<TrackUpdateDto>(_client.CallsTo("UpdateTrackAsync").Single().Args[0]);
-        Assert.Equal(track.Id, sent.TrackId);
-        Assert.Equal([bhajan.Id, kirtan.Id, dhun.Id], sent.CategoryIds);
+        var ticks = _client.CallsTo("SetCategoryOnTracksAsync").ToArray();
+        Assert.Equal([dhun.Id, new[] { track.Id }, true], ticks[0].Args);
+        Assert.Equal([kirtan.Id, new[] { track.Id }, true], ticks[1].Args);
+        Assert.Empty(_client.CallsTo("UpdateTrackAsync"));
 
-        vm.EditCategories.Single(c => c.Id == bhajan.Id).IsSelected = false;
-        await vm.SaveCommand.ExecuteAsync(null);
-        Assert.Equal([kirtan.Id, dhun.Id], Assert.IsType<TrackUpdateDto>(_client.CallsTo("UpdateTrackAsync").Last().Args[0]).CategoryIds);
+        editor.Cells.Single(c => c.Column.Id == bhajan.Id).IsAssigned = false;
+        Assert.Equal([bhajan.Id, new[] { track.Id }, false], _client.CallsTo("SetCategoryOnTracksAsync").Last().Args);
+        Assert.Equal([kirtan.Id, dhun.Id], editor.Confirmed.CategoryIds);
     }
 
     [Fact]
@@ -137,16 +144,19 @@ public class CategoriesAndTracksAdminTests
         var vm = new TracksAdminViewModel(_client, _ui.Services);
         await vm.LoadAsync();
         vm.SelectedTrack = vm.Tracks.Single();
-        Assert.Equal("Old title", vm.EditTitle);
+        Assert.Equal("Old title", vm.Selected!.Title.Text);
         Assert.Equal(100, vm.LoopEnd); // no loop yet: defaults to the whole track
 
-        vm.EditTitle = " New title ";
-        vm.EditArtist = "";
-        await vm.SaveCommand.ExecuteAsync(null);
-        var sent = Assert.IsType<TrackUpdateDto>(_client.CallsTo("UpdateTrackAsync").Single().Args[0]);
-        Assert.Equal((track.Id, "New title", (string?)null), (sent.TrackId, sent.Title, sent.Artist));
-        Assert.Empty(sent.CategoryIds);
+        vm.Selected.Title.Text = " New title ";
+        vm.Selected.Title.Commit(); // Enter / lost focus
+        vm.Selected.Artist.Text = "";
+        vm.Selected.Artist.Commit();
+        var sent = _client.CallsTo("UpdateTrackAsync").Select(c => Assert.IsType<TrackUpdateDto>(c.Args[0])).ToArray();
+        Assert.Equal((track.Id, "New title", "Artist"), (sent[0].TrackId, sent[0].Title, sent[0].Artist));
+        Assert.Equal((track.Id, "New title", (string?)null), (sent[1].TrackId, sent[1].Title, sent[1].Artist));
+        Assert.Empty(sent[1].CategoryIds);
         Assert.Equal("New title", vm.SelectedTrack?.Title);
+        Assert.Equal("New title", vm.Selected.Title.Text);
 
         vm.LoopStart = 10;
         vm.LoopEnd = 90;

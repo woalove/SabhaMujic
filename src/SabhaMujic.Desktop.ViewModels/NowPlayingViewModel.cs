@@ -151,6 +151,21 @@ public sealed partial class NowPlayingViewModel : ViewModelBase
 
     public bool HasPlaybackError => !string.IsNullOrEmpty(PlaybackError);
 
+    /// <summary>Where the sound goes (contract 3; null from a service that doesn't report it).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutputBannerText), nameof(IsOutputBannerVisible), nameof(IsOutputBannerDanger))]
+    public partial AudioOutputStateDto? AudioOutput { get; private set; }
+
+    /// <summary>
+    /// Shown to everyone above the transport when the chosen output is missing (amber: playing on the Windows default
+    /// until it returns) or no output works at all (danger).
+    /// </summary>
+    public string? OutputBannerText => Admin.AudioOutputText.Banner(AudioOutput);
+
+    public bool IsOutputBannerVisible => OutputBannerText is not null;
+
+    public bool IsOutputBannerDanger => AudioOutput?.Status == AudioOutputStatus.NoDevice;
+
     /// <summary>Revision of the last applied state (null before the first one).</summary>
     public long? LastRevision => _lastRevision;
 
@@ -181,6 +196,7 @@ public sealed partial class NowPlayingViewModel : ViewModelBase
             Muted = state.Muted;
             LoopMode = state.LoopMode;
             PlaybackError = state.ErrorMessage;
+            AudioOutput = state.AudioOutput;
             if (!_volumeDirty)
             {
                 Volume = Math.Clamp(state.Volume, 0f, 1f);
@@ -233,6 +249,7 @@ public sealed partial class NowPlayingViewModel : ViewModelBase
             CurrentTrackId = NextTrackId = CurrentQueueItemId = null;
             Title = "Nothing playing";
             Artist = NextTitle = PlaybackError = ErrorMessage = null;
+            AudioOutput = null;
             Duration = Position = SliderPosition = 0;
             IsSeeking = false;
         }

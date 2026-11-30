@@ -4,7 +4,9 @@ using SabhaMujic.Desktop.ViewModels.Infrastructure;
 
 namespace SabhaMujic.Desktop.ViewModels.Admin;
 
-/// <summary>Admin area (only reachable with <see cref="Role.Admin"/>): import, categories, tracks, users, devices.</summary>
+/// <summary>
+/// Admin area (only reachable with <see cref="Role.Admin"/>): import, categories, tracks, audio output, users, devices.
+/// </summary>
 public sealed class AdminViewModel : ViewModelBase
 {
     private readonly ISabhaClient _client;
@@ -20,6 +22,7 @@ public sealed class AdminViewModel : ViewModelBase
         Tracks = new TracksAdminViewModel(client, ui);
         Users = new UsersAdminViewModel(client, ui);
         Devices = new DevicesAdminViewModel(client, ui);
+        AudioOutput = new AudioOutputAdminViewModel(client, ui);
 
         Categories.CategoriesLoaded += list =>
         {
@@ -39,6 +42,9 @@ public sealed class AdminViewModel : ViewModelBase
 
     public DevicesAdminViewModel Devices { get; }
 
+    /// <summary>Admin › Audio output (e.g. Dante Virtual Soundcard).</summary>
+    public AudioOutputAdminViewModel AudioOutput { get; }
+
     /// <summary>Loads every section (called when the admin area is opened).</summary>
     public async Task LoadAsync()
     {
@@ -46,6 +52,7 @@ public sealed class AdminViewModel : ViewModelBase
         await Tracks.LoadAsync().ConfigureAwait(true);
         await Users.LoadAsync().ConfigureAwait(true);
         await Devices.LoadAsync().ConfigureAwait(true);
+        await AudioOutput.LoadAsync().ConfigureAwait(true);
         _loaded = true;
     }
 
@@ -53,6 +60,7 @@ public sealed class AdminViewModel : ViewModelBase
     {
         _loaded = false;
         Devices.Reset();
+        AudioOutput.Reset();
     }
 
     private void OnLibraryChanged(LibraryChangedDto change)

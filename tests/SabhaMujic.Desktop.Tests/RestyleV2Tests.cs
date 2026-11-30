@@ -334,11 +334,12 @@ public class CategoryAssignmentTests
         _ui.Dialogs.PromptResults.Enqueue("Bhajan");
 
         await vm.NewCategoryCommand.ExecuteAsync(null);
-        await vm.SaveCommand.ExecuteAsync(null);
 
+        // Created and ticked for the track at once (no Save button).
         var bhajan = _client.Library.Categories.Single(c => c.Name == "Bhajan");
-        Assert.Equal([bhajan.Id], Assert.IsType<TrackUpdateDto>(_client.CallsTo("UpdateTrackAsync").Single().Args[0]).CategoryIds);
-        Assert.Equal(TagColor.Amber, vm.EditCategories.Last().Color);
+        Assert.Equal([bhajan.Id, new[] { vm.SelectedTrack!.Id }, true], _client.CallsTo("SetCategoryOnTracksAsync").Single().Args);
+        Assert.True(vm.Selected!.Cells.Last().IsAssigned);
+        Assert.Equal(TagColor.Amber, vm.Selected.Cells.Last().Column.Color);
     }
 
     private static ShellViewModel ConnectedShellWith(FakeSabhaClient client, TestUi ui, Role? signedInAs)

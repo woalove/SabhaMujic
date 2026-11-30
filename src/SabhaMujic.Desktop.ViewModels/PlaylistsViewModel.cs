@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SabhaMujic.Client;
 using SabhaMujic.Contracts;
+using SabhaMujic.Desktop.ViewModels.Editing;
 using SabhaMujic.Desktop.ViewModels.Infrastructure;
 
 namespace SabhaMujic.Desktop.ViewModels;
@@ -13,12 +14,16 @@ public sealed partial class PlaylistItemViewModel : ObservableObject
     {
         Owner = owner;
         Id = dto.Id;
+        NameField = owner.CreateNameField(this, dto.Name);
         Update(dto);
     }
 
     public PlaylistsViewModel Owner { get; }
 
     public Guid Id { get; }
+
+    /// <summary>The name box above the playlist's tracks: saves on Enter, lost focus or a pause in typing.</summary>
+    public AutosaveField NameField { get; }
 
     [ObservableProperty]
     public partial string Name { get; private set; } = "";
@@ -31,6 +36,7 @@ public sealed partial class PlaylistItemViewModel : ObservableObject
     internal void Update(PlaylistDto dto)
     {
         Name = dto.Name;
+        NameField.ApplyServerValue(dto.Name);
         TrackCount = dto.TrackIds.Count;
         OnPropertyChanged(nameof(CountText));
     }
@@ -63,12 +69,16 @@ public sealed partial class PlaylistTrackViewModel : ObservableObject
     public partial string DurationText { get; set; } = "";
 }
 
-/// <summary>Playlists: list, create, rename, delete, edit track order, and enqueue (append or replace).</summary>
+/// <summary>
+/// Playlists: list, create, rename (autosaved), delete, edit track order, remove tracks (with Undo), and enqueue (append
+/// or replace). Administrators also get edit mode on the selected playlist's tracks (<see cref="Editor"/>).
+/// </summary>
 public sealed partial class PlaylistsViewModel : ViewModelBase
 {
     private readonly ISabhaClient _client;
     private readonly UiServices _ui;
     private readonly TrackInfoCache _tracks;
+    private readonly List<int> _editPositions = [];
     private PlaylistDto? _selected;
     private bool _loaded;
 
@@ -77,6 +87,13 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _ui = ui ?? throw new ArgumentNullException(nameof(ui));
         _tracks = tracks ?? throw new ArgumentNullException(nameof(tracks));
+        Editor = new TrackEditGrid(client, ui, TrackEditMode.Playlist)
+        {
+            RowAction = row => RemoveIndexesAsync([PlaylistIndexOf(row)]),
+            BulkAction = rows => RemoveIndexesAsync([.. rows.Select(PlaylistIndexOf)]),
+        };
+        Editor.ErrorRaised += message => ErrorMessage = message;
+        Editor.TrackSaved += _tracks.Put;
         _client.Events.LibraryChangeReceived += change => _ui.Dispatcher.Post(() => OnLibraryChanged(change));
     }
 
@@ -84,6 +101,9 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
 
     /// <summary>Tracks of <see cref="SelectedPlaylist"/>, in playlist order.</summary>
     public ObservableCollection<PlaylistTrackViewModel> Tracks { get; } = [];
+
+    /// <summary>Edit mode's grid for the selected playlist's tracks.</summary>
+    public TrackEditGrid Editor { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelection))]
@@ -93,6 +113,26 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
 
     [ObservableProperty]
     public partial PlaylistTrackViewModel? SelectedTrack { get; set; }
+
+    /// <summary>True while an administrator is signed in: the Edit button is shown.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ToggleEditCommand))]
+    public partial bool CanEdit { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditButtonText), nameof(IsBrowsing))]
+    public partial bool IsEditing { get; private set; }
+
+    public bool IsBrowsing => !IsEditing;
+
+    public string EditButtonText => IsEditing ? "Done" : "Edit";
+
+    /// <summary>"Removed … · Undo" after removing tracks (disappears after 5 s).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasToast))]
+    public partial UndoToast? Toast { get; private set; }
+
+    public bool HasToast => Toast is not null;
 
     public Task<bool> LoadAsync() => TryAsync(async () =>
     {
@@ -104,6 +144,9 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
     public void Reset()
     {
         _loaded = false;
+        IsEditing = false;
+        Editor.Clear();
+        Toast?.Dismiss();
         Playlists.Clear();
         Tracks.Clear();
         _selected = null;
@@ -151,26 +194,24 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
         }).ConfigureAwait(true);
     }
 
-    [RelayCommand]
-    private async Task RenameAsync(PlaylistItemViewModel? playlist)
+    /// <summary>The playlist name box saves itself (no Rename button or dialog).</summary>
+    internal AutosaveField CreateNameField(PlaylistItemViewModel playlist, string name)
     {
-        playlist ??= SelectedPlaylist;
-        if (playlist is null)
+        var field = new AutosaveField(_ui.Scheduler, name, async newName =>
         {
-            return;
-        }
-
-        var name = await _ui.Dialogs.PromptTextAsync("Rename playlist", "New name:", playlist.Name).ConfigureAwait(true);
-        if (string.IsNullOrWhiteSpace(name) || name.Trim() == playlist.Name)
-        {
-            return;
-        }
-
-        await TryAsync(async () =>
-        {
-            var updated = await _client.Playlists.RenamePlaylistAsync(playlist.Id, name.Trim()).ConfigureAwait(true);
-            ApplyUpdated(updated);
-        }).ConfigureAwait(true);
+            try
+            {
+                var updated = await _client.Playlists.RenamePlaylistAsync(playlist.Id, newName).ConfigureAwait(true);
+                playlist.Update(updated);
+                return SaveOutcome.Success(updated.Name);
+            }
+            catch (Exception ex)
+            {
+                return SaveOutcome.Failure(ErrorMessages.For(ex));
+            }
+        }, what: "The playlist name");
+        field.SaveFailed += message => ErrorMessage = message;
+        return field;
     }
 
     [RelayCommand]
@@ -267,30 +308,167 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
     private Task MoveTrackDownAsync(PlaylistTrackViewModel? track) =>
         track is null ? Task.CompletedTask : MoveTrackAsync(track.Index, track.Index + 1);
 
+    /// <summary>"Remove from playlist" (row button or menu): no confirmation, but a 5 s Undo.</summary>
     [RelayCommand]
-    private Task RemoveTrackAsync(PlaylistTrackViewModel? track)
+    private Task RemoveTrackAsync(PlaylistTrackViewModel? track) =>
+        track is null ? Task.CompletedTask : RemoveIndexesAsync([track.Index]);
+
+    // ------------------------------------------------------------------ edit mode
+
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void ToggleEdit() => SetEditing(!IsEditing);
+
+    public void SetEditing(bool editing)
     {
-        if (track is null || _selected is not { } playlist || track.Index >= playlist.TrackIds.Count)
+        editing &= CanEdit;
+        if (editing == IsEditing)
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        var order = playlist.TrackIds.ToList();
-        order.RemoveAt(track.Index);
-        return SaveOrderAsync(playlist.Id, order, selectIndex: null);
+        IsEditing = editing;
+        if (editing)
+        {
+            Run(async () =>
+            {
+                await Editor.LoadColumnsAsync().ConfigureAwait(true);
+                if (_selected is { } playlist)
+                {
+                    await RefreshEditorRowsAsync(playlist).ConfigureAwait(true);
+                }
+            });
+        }
+        else
+        {
+            Editor.Clear();
+            _editPositions.Clear();
+            if (_selected is { } playlist)
+            {
+                ApplySelected(playlist); // titles may have changed while editing
+            }
+        }
     }
+
+    partial void OnCanEditChanged(bool value)
+    {
+        if (!value)
+        {
+            SetEditing(false);
+        }
+    }
+
+    /// <summary>The playlist position of an edit-grid row (rows skip tracks that no longer exist).</summary>
+    private int PlaylistIndexOf(TrackEditRow row) =>
+        row.Index >= 0 && row.Index < _editPositions.Count ? _editPositions[row.Index] : -1;
+
+    private async Task RefreshEditorRowsAsync(PlaylistDto playlist)
+    {
+        var version = Editor.Version;
+        var tracks = await _tracks.GetManyAsync(playlist.TrackIds).ConfigureAwait(true);
+        if (!IsEditing || _selected?.Id != playlist.Id)
+        {
+            return;
+        }
+
+        var rows = new List<TrackDto>(playlist.TrackIds.Count);
+        _editPositions.Clear();
+        for (var i = 0; i < playlist.TrackIds.Count; i++)
+        {
+            if (tracks.GetValueOrDefault(playlist.TrackIds[i]) is { } track)
+            {
+                rows.Add(track);
+                _editPositions.Add(i);
+            }
+        }
+
+        Editor.SetRows(rows, version);
+    }
+
+    // ------------------------------------------------------------------ remove + undo
+
+    /// <summary>Removes these positions from the selected playlist and offers Undo for 5 seconds.</summary>
+    private async Task RemoveIndexesAsync(IReadOnlyList<int> indexes)
+    {
+        if (_selected is not { } playlist)
+        {
+            return;
+        }
+
+        var valid = indexes.Where(i => i >= 0 && i < playlist.TrackIds.Count).Distinct().Order().ToArray();
+        if (valid.Length == 0)
+        {
+            return;
+        }
+
+        var removed = valid.Select(i => (Index: i, TrackId: playlist.TrackIds[i])).ToArray();
+        var skip = valid.ToHashSet();
+        var order = playlist.TrackIds.Where((_, i) => !skip.Contains(i)).ToList();
+        if (!await SaveOrderAsync(playlist.Id, order, selectIndex: null).ConfigureAwait(true))
+        {
+            return;
+        }
+
+        string message;
+        if (removed.Length == 1)
+        {
+            var title = _tracks.TryGet(removed[0].TrackId, out var t) && t is not null ? t.Title : "the track";
+            message = $"Removed \"{title}\" from \"{playlist.Name}\".";
+        }
+        else
+        {
+            message = $"Removed {removed.Length} tracks from \"{playlist.Name}\".";
+        }
+
+        ShowToast(new UndoToast(_ui.Scheduler, message, () => UndoRemoveAsync(playlist.Id, removed)));
+    }
+
+    /// <summary>Puts removed tracks back where they were (in the playlist as it is now).</summary>
+    private Task UndoRemoveAsync(Guid playlistId, IReadOnlyList<(int Index, Guid TrackId)> removed) => TryAsync(async () =>
+    {
+        var current = await _client.Playlists.GetPlaylistAsync(playlistId).ConfigureAwait(true);
+        var order = current.TrackIds.ToList();
+        foreach (var (index, trackId) in removed.OrderBy(r => r.Index))
+        {
+            order.Insert(Math.Min(index, order.Count), trackId);
+        }
+
+        var updated = await _client.Playlists.SetPlaylistTracksAsync(playlistId, order).ConfigureAwait(true);
+        ApplyUpdated(updated);
+        StatusMessage = removed.Count == 1 ? "Put the track back." : $"Put {removed.Count} tracks back.";
+    });
+
+    private void ShowToast(UndoToast toast)
+    {
+        Toast?.Dismiss();
+        toast.Closed += closed =>
+        {
+            if (ReferenceEquals(Toast, closed))
+            {
+                Toast = null;
+            }
+        };
+        Toast = toast;
+    }
+
+    // ------------------------------------------------------------------ loading
 
     partial void OnSelectedPlaylistChanged(PlaylistItemViewModel? value)
     {
         Tracks.Clear();
         _selected = null;
+        if (IsEditing)
+        {
+            Editor.Clear();
+            _editPositions.Clear();
+        }
+
         if (value is not null)
         {
             Run(() => LoadSelectedAsync(value.Id));
         }
     }
 
-    private Task SaveOrderAsync(Guid playlistId, List<Guid> order, int? selectIndex) => TryAsync(async () =>
+    private Task<bool> SaveOrderAsync(Guid playlistId, List<Guid> order, int? selectIndex) => TryAsync(async () =>
     {
         var updated = await _client.Playlists.SetPlaylistTracksAsync(playlistId, order).ConfigureAwait(true);
         ApplyUpdated(updated);
@@ -313,7 +491,7 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
     {
         var selectedId = SelectedPlaylist?.Id;
         var existing = Playlists.ToDictionary(p => p.Id);
-        Playlists.Clear();
+        var target = new List<PlaylistItemViewModel>(list.Count);
         foreach (var dto in list)
         {
             if (existing.TryGetValue(dto.Id, out var row))
@@ -325,8 +503,11 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
                 row = new PlaylistItemViewModel(this, dto);
             }
 
-            Playlists.Add(row);
+            target.Add(row);
         }
+
+        // Keep the row objects (the name box being edited survives a refresh).
+        CollectionSync.Sync(Playlists, target);
 
         var reselect = selectedId is null ? null : Playlists.FirstOrDefault(p => p.Id == selectedId);
         if (reselect is null)
@@ -368,6 +549,11 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
         {
             Run(() => FillTracksAsync(rows));
         }
+
+        if (IsEditing)
+        {
+            Run(() => RefreshEditorRowsAsync(dto));
+        }
     }
 
     /// <summary>One batched lookup for all rows (instead of one request per track).</summary>
@@ -385,7 +571,18 @@ public sealed partial class PlaylistsViewModel : ViewModelBase
 
     private void OnLibraryChanged(LibraryChangedDto change)
     {
-        if (_loaded && change.Kind is LibraryChangeKind.PlaylistsChanged or LibraryChangeKind.TrackRemoved)
+        if (!_loaded)
+        {
+            return;
+        }
+
+        // A removed track also changes the playlist; the playlist reload below rebuilds the rows (and their positions).
+        if (IsEditing && change.Kind != LibraryChangeKind.TrackRemoved)
+        {
+            Run(() => Editor.OnLibraryChangedAsync(change, reloadColumns: true));
+        }
+
+        if (change.Kind is LibraryChangeKind.PlaylistsChanged or LibraryChangeKind.TrackRemoved)
         {
             Run(async () => ApplyList(await _client.Playlists.GetPlaylistsAsync().ConfigureAwait(true)));
         }

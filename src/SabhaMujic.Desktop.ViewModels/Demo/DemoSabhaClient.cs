@@ -20,6 +20,14 @@ public sealed class DemoSabhaClient : ISabhaClient
     public const string VolunteerUser = "sevak";
     public const string VolunteerSecret = "demo-volunteer";
 
+    /// <summary>Demo audio devices (ids are made up; the real service uses WASAPI endpoint ids).</summary>
+    public const string SpeakersDeviceId = "demo:speakers";
+    public const string DanteDeviceId = "demo:dante";
+    public const string HeadphonesDeviceId = "demo:headphones";
+    public const string SpeakersName = "Speakers (Realtek(R) Audio)";
+    public const string DanteName = "Dante Virtual Soundcard (x64)";
+    public const string HeadphonesName = "Headphones (USB Audio)";
+
     private static readonly TimeSpan TickPeriod = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(3);
 
@@ -48,6 +56,9 @@ public sealed class DemoSabhaClient : ISabhaClient
     private LoopMode _loopMode = LoopMode.Off;
     private double _crossfadeSeconds = 6;
     private int _failedLogins;
+    private string? _preferredOutputId;
+    private string? _preferredOutputName;
+    private bool _danteConnected = true;
     private ITimer? _ticker;
     private ITimer? _reconnectTimer;
 
@@ -107,6 +118,24 @@ public sealed class DemoSabhaClient : ISabhaClient
             _reconnectTimer?.Dispose();
             _reconnectTimer = _time.CreateTimer(_ => SetState(ConnectionState.Connected), null, ReconnectDelay, Timeout.InfiniteTimeSpan);
         }
+    }
+
+    /// <summary>
+    /// Demo aid (Ctrl+Shift+D): unplugs or plugs back the "Dante Virtual Soundcard", so the fallback warning and the
+    /// automatic switch back can be seen. Returns true when the device is connected afterwards.
+    /// </summary>
+    public bool ToggleDanteAvailability()
+    {
+        bool connected;
+        lock (_gate)
+        {
+            _danteConnected = !_danteConnected;
+            connected = _danteConnected;
+            EmitState();
+        }
+
+        Flush();
+        return connected;
     }
 
     /// <summary>
@@ -264,7 +293,38 @@ public sealed class DemoSabhaClient : ISabhaClient
             _crossfadeSeconds,
             null,
             _stateRevision,
-            now);
+            now)
+        {
+            AudioOutput = OutputState(),
+        };
+    }
+
+    private IReadOnlyList<AudioOutputDeviceDto> OutputDevices()
+    {
+        var devices = new List<AudioOutputDeviceDto> { new(SpeakersDeviceId, SpeakersName, IsSystemDefault: true) };
+        if (_danteConnected)
+        {
+            devices.Add(new AudioOutputDeviceDto(DanteDeviceId, DanteName, IsSystemDefault: false));
+        }
+
+        devices.Add(new AudioOutputDeviceDto(HeadphonesDeviceId, HeadphonesName, IsSystemDefault: false));
+        return devices;
+    }
+
+    /// <summary>Like the service: the chosen device if it is there, otherwise the Windows default (Fallback).</summary>
+    private AudioOutputStateDto OutputState()
+    {
+        var devices = OutputDevices();
+        var systemDefault = devices.First(d => d.IsSystemDefault);
+        if (_preferredOutputId is null)
+        {
+            return new AudioOutputStateDto(null, null, systemDefault.Name, AudioOutputStatus.Ok);
+        }
+
+        var chosen = devices.FirstOrDefault(d => d.Id == _preferredOutputId);
+        return chosen is null
+            ? new AudioOutputStateDto(_preferredOutputId, _preferredOutputName, systemDefault.Name, AudioOutputStatus.Fallback)
+            : new AudioOutputStateDto(_preferredOutputId, chosen.Name, chosen.Name, AudioOutputStatus.Ok);
     }
 
     private QueueDto QueueSnapshot() => new(_queue.ToArray(), _currentIndex, _queueRevision);
@@ -1225,15 +1285,50 @@ public sealed class DemoSabhaClient : ISabhaClient
                 string.Join(":", Enumerable.Range(0, 32).Select(i => ((i * 37 + 11) % 256).ToString("X2", System.Globalization.CultureInfo.InvariantCulture))),
                 IsRemoteRunning: true), admin: true);
 
-        // TEMPORARY (contract 3 scaffold): implemented by the desktop agent before merge.
-        public Task<CategoryDto> SetCategoryOnTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned, CancellationToken ct = default) =>
-            throw new NotImplementedException();
+        public Task<CategoryDto> SetCategoryOnTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned, CancellationToken ct = default) => s.Run(() =>
+        {
+            ArgumentNullException.ThrowIfNull(trackIds);
+            var category = s.CategoryOrThrow(categoryId);
+            if (trackIds.Any(id => !s._tracks.ContainsKey(id)))
+            {
+                throw new SabhaMujicException(ErrorCode.InvalidArgument, "One or more of the tracks do not exist.");
+            }
+
+            foreach (var id in trackIds.Distinct())
+            {
+                var track = s._tracks[id];
+                var has = track.CategoryIds.Contains(categoryId);
+                if (has != assigned)
+                {
+                    s._tracks[id] = track with { CategoryIds = s.TagsOrThrow(assigned ? track.CategoryIds.Append(categoryId).ToArray() : track.CategoryIds.Where(c => c != categoryId).ToArray()) };
+                    s.EmitLibrary(LibraryChangeKind.TrackUpdated, id);
+                }
+            }
+
+            s.EmitLibrary(LibraryChangeKind.CategoriesChanged, categoryId);
+            return new CategoryDto(category.Id, category.Name, category.SortOrder, s._tracks.Values.Count(t => t.CategoryIds.Contains(categoryId)));
+        }, admin: true);
 
         public Task<IReadOnlyList<AudioOutputDeviceDto>> GetAudioOutputDevicesAsync(CancellationToken ct = default) =>
-            throw new NotImplementedException();
+            s.Run(() => s.OutputDevices(), admin: true);
 
-        public Task<AudioOutputStateDto> SetAudioOutputAsync(string? deviceId, CancellationToken ct = default) =>
-            throw new NotImplementedException();
+        public Task<AudioOutputStateDto> SetAudioOutputAsync(string? deviceId, CancellationToken ct = default) => s.Run(() =>
+        {
+            if (deviceId is not null)
+            {
+                var device = s.OutputDevices().FirstOrDefault(d => d.Id == deviceId)
+                    ?? throw new SabhaMujicException(ErrorCode.NotFound, "That audio device is not connected.");
+                s._preferredOutputName = device.Name;
+            }
+            else
+            {
+                s._preferredOutputName = null;
+            }
+
+            s._preferredOutputId = deviceId;
+            s.EmitState();
+            return s.OutputState();
+        }, admin: true);
 
         public Task RevokeDeviceAsync(Guid deviceId, CancellationToken ct = default) => s.Run(() =>
         {

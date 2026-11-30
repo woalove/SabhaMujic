@@ -300,9 +300,17 @@ public sealed class FakePlaylists(FakeSabhaClient c) : IPlaylistApi
         return Task.FromResult(p);
     }
 
+    /// <summary>Makes a call fail (by method name): return the exception to throw, or null to succeed.</summary>
+    public Func<string, Exception?>? Fail { get; set; }
+
     public async Task<PlaylistDto> RenamePlaylistAsync(Guid playlistId, string name, CancellationToken ct = default)
     {
         c.Record(nameof(RenamePlaylistAsync), playlistId, name);
+        if (Fail?.Invoke(nameof(RenamePlaylistAsync)) is { } failure)
+        {
+            throw failure;
+        }
+
         var p = await Find(playlistId) with { Name = name };
         Items[p.Id] = p;
         return p;
@@ -354,6 +362,18 @@ public sealed class FakeAdmin(FakeSabhaClient c) : IAdminApi
 
     public Func<PhoneSetupInfoDto>? OnPhoneSetup { get; set; }
 
+    /// <summary>Awaited (by method name) before a gated call answers, to test calls that overlap or arrive out of order.</summary>
+    public Func<string, Task>? Gate { get; set; }
+
+    /// <summary>Makes a call fail (by method name): return the exception to throw, or null to succeed.</summary>
+    public Func<string, Exception?>? Fail { get; set; }
+
+    /// <summary>What GetAudioOutputDevicesAsync lists.</summary>
+    public List<AudioOutputDeviceDto> AudioDevices { get; } = [];
+
+    /// <summary>The service's audio output state (also put on <see cref="FakePlayback.State"/> by SetAudioOutputAsync).</summary>
+    public AudioOutputStateDto AudioState { get; set; } = new(null, null, "Speakers", AudioOutputStatus.Ok);
+
     public Task<Guid> BeginImportAsync(string fileName, long totalBytes, CancellationToken ct = default)
     {
         c.Record(nameof(BeginImportAsync), fileName, totalBytes);
@@ -390,10 +410,11 @@ public sealed class FakeAdmin(FakeSabhaClient c) : IAdminApi
         return Task.FromResult(cat);
     }
 
-    public Task<CategoryDto> RenameCategoryAsync(Guid categoryId, string name, CancellationToken ct = default)
+    public async Task<CategoryDto> RenameCategoryAsync(Guid categoryId, string name, CancellationToken ct = default)
     {
         c.Record(nameof(RenameCategoryAsync), categoryId, name);
-        return Task.FromResult(new CategoryDto(categoryId, name, 0, 0));
+        await Gated(nameof(RenameCategoryAsync));
+        return new CategoryDto(categoryId, name, 0, 0);
     }
 
     public Task ReorderCategoriesAsync(IReadOnlyList<Guid> orderedCategoryIds, CancellationToken ct = default)
@@ -408,28 +429,34 @@ public sealed class FakeAdmin(FakeSabhaClient c) : IAdminApi
         return Task.FromResult(new CategoryDto(categoryId, "Category", 0, trackIds.Count));
     }
 
-    public Task DeleteCategoryAsync(Guid categoryId, CancellationToken ct = default)
+    public async Task DeleteCategoryAsync(Guid categoryId, CancellationToken ct = default)
     {
         c.Record(nameof(DeleteCategoryAsync), categoryId);
-        return Task.CompletedTask;
+        await Gated(nameof(DeleteCategoryAsync));
+        c.Library.Categories.RemoveAll(x => x.Id == categoryId);
+        Categories.RemoveAll(x => x.Id == categoryId);
     }
 
-    public Task<TrackDto> UpdateTrackAsync(TrackUpdateDto update, CancellationToken ct = default)
+    public async Task<TrackDto> UpdateTrackAsync(TrackUpdateDto update, CancellationToken ct = default)
     {
         c.Record(nameof(UpdateTrackAsync), update);
-        var t = c.Library.Tracks.First(t => t.Id == update.TrackId) with
+        await Gated(nameof(UpdateTrackAsync));
+        var index = c.Library.Tracks.FindIndex(t => t.Id == update.TrackId);
+        var t = c.Library.Tracks[index] with
         {
             Title = update.Title,
             Artist = update.Artist,
-            CategoryIds = update.CategoryIds,
+            CategoryIds = update.CategoryIds.ToArray(),
         };
-        return Task.FromResult(t);
+        c.Library.Tracks[index] = t;
+        return t;
     }
 
-    public Task DeleteTrackAsync(Guid trackId, CancellationToken ct = default)
+    public async Task DeleteTrackAsync(Guid trackId, CancellationToken ct = default)
     {
         c.Record(nameof(DeleteTrackAsync), trackId);
-        return Task.CompletedTask;
+        await Gated(nameof(DeleteTrackAsync));
+        c.Library.Tracks.RemoveAll(t => t.Id == trackId);
     }
 
     public Task<TrackDto> SetLoopOverrideAsync(Guid trackId, LoopRegionDto? region, CancellationToken ct = default)
@@ -484,19 +511,60 @@ public sealed class FakeAdmin(FakeSabhaClient c) : IAdminApi
             new PhoneSetupInfoDto("http://pc.local:8080/", "https://pc.local:8443/", null, IsRemoteRunning: true));
     }
 
-    // TEMPORARY (contract 3 scaffold): implemented by the desktop agent before merge.
-    public Task<CategoryDto> SetCategoryOnTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    /// <summary>Adds or removes the category on just these tracks (in <see cref="FakeLibrary.Tracks"/>).</summary>
+    public async Task<CategoryDto> SetCategoryOnTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned, CancellationToken ct = default)
+    {
+        c.Record(nameof(SetCategoryOnTracksAsync), categoryId, trackIds.ToArray(), assigned);
+        await Gated(nameof(SetCategoryOnTracksAsync));
+        for (var i = 0; i < c.Library.Tracks.Count; i++)
+        {
+            var t = c.Library.Tracks[i];
+            if (trackIds.Contains(t.Id))
+            {
+                var others = t.CategoryIds.Where(id => id != categoryId);
+                c.Library.Tracks[i] = t with { CategoryIds = (assigned ? others.Append(categoryId) : others).ToArray() };
+            }
+        }
 
-    public Task<IReadOnlyList<AudioOutputDeviceDto>> GetAudioOutputDevicesAsync(CancellationToken ct = default) =>
-        throw new NotImplementedException();
+        var name = c.Library.Categories.FirstOrDefault(x => x.Id == categoryId)?.Name ?? "Category";
+        return new CategoryDto(categoryId, name, 0, c.Library.Tracks.Count(t => t.CategoryIds.Contains(categoryId)));
+    }
 
-    public Task<AudioOutputStateDto> SetAudioOutputAsync(string? deviceId, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    public async Task<IReadOnlyList<AudioOutputDeviceDto>> GetAudioOutputDevicesAsync(CancellationToken ct = default)
+    {
+        c.Record(nameof(GetAudioOutputDevicesAsync));
+        await Gated(nameof(GetAudioOutputDevicesAsync));
+        return AudioDevices.ToArray();
+    }
+
+    public async Task<AudioOutputStateDto> SetAudioOutputAsync(string? deviceId, CancellationToken ct = default)
+    {
+        c.Record(nameof(SetAudioOutputAsync), deviceId);
+        await Gated(nameof(SetAudioOutputAsync));
+        var device = deviceId is null ? null : AudioDevices.FirstOrDefault(d => d.Id == deviceId)
+            ?? throw new SabhaMujicException(ErrorCode.NotFound, "no such device");
+        var active = device?.Name ?? AudioDevices.FirstOrDefault(d => d.IsSystemDefault)?.Name;
+        AudioState = new AudioOutputStateDto(deviceId, device?.Name, active, AudioOutputStatus.Ok);
+        c.Playback.State = c.Playback.State with { AudioOutput = AudioState };
+        return AudioState;
+    }
 
     public Task RevokeDeviceAsync(Guid deviceId, CancellationToken ct = default)
     {
         c.Record(nameof(RevokeDeviceAsync), deviceId);
         return Task.CompletedTask;
+    }
+
+    private async Task Gated(string method)
+    {
+        if (Gate is not null)
+        {
+            await Gate(method);
+        }
+
+        if (Fail?.Invoke(method) is { } failure)
+        {
+            throw failure;
+        }
     }
 }
