@@ -136,5 +136,5 @@ public class AuthorizerTests
     }
 
     [Fact]
-    public void Contract_version_is_2() => Assert.Equal(2, ContractVersion.Current);
+    public void Contract_version_is_3() => Assert.Equal(3, ContractVersion.Current);
 }

@@ -291,6 +291,16 @@ public sealed class ApiSession : IAuthApi, ILibraryApi, IPlaybackApi, IPlaylistA
     public Task RevokeDeviceAsync(Guid deviceId, CancellationToken ct = default) =>
         Run(Admin, c => _app.Admin.RevokeDeviceAsync(c, deviceId, ct), ct);
 
+    // TEMPORARY (contract 3 scaffold): implemented by the backend agent before merge.
+    public Task<CategoryDto> SetCategoryOnTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned, CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
+    public Task<IReadOnlyList<AudioOutputDeviceDto>> GetAudioOutputDevicesAsync(CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
+    public Task<AudioOutputStateDto> SetAudioOutputAsync(string? deviceId, CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
     // ------------------------------------------------------------------ the choke point
 
     private Task<T> Run<T>(string api, Func<CallerContext, Task<T>> body, CancellationToken ct, [CallerMemberName] string method = "") =>

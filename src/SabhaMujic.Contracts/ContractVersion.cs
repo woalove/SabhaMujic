@@ -10,8 +10,10 @@ public static class ContractVersion
     /// 2: open desktop use (anonymous desktop = volunteer), admin-only remote with password sign-in (pairing codes
     /// removed: <c>GetPhoneSetupInfoAsync</c> replaces <c>CreatePairingCodeAsync</c>), passwords instead of PINs, and
     /// tags (several categories per track: <c>CategoryIds</c> on tracks, imports and updates).
+    /// <para>3: audio output selection (<c>GetAudioOutputDevicesAsync</c>, <c>SetAudioOutputAsync</c>,
+    /// <c>PlaybackStateDto.AudioOutput</c>) and partial category assignment (<c>SetCategoryOnTracksAsync</c>).</para>
     /// </summary>
-    public const int Current = 2;
+    public const int Current = 3;
 }
 
 /// <summary>Well-known transport constants shared by the service and clients.</summary>

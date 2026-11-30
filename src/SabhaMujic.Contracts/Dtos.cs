@@ -40,7 +40,36 @@ public sealed record QueueDto(IReadOnlyList<QueueItemDto> Items, int CurrentInde
 {
     /// <summary>Changes every time the service starts. Clients reset revision tracking when it changes.</summary>
     public Guid ServerEpoch { get; init; }
+
+    /// <summary>Where the sound is going right now (contract 3). Null from a service that does not report it.</summary>
+    public AudioOutputStateDto? AudioOutput { get; init; }
 }
+
+/// <summary>How the chosen audio output is being honoured.</summary>
+public enum AudioOutputStatus
+{
+    /// <summary>Playing on the chosen device (or on the Windows default device when none was chosen).</summary>
+    Ok = 0,
+
+    /// <summary>The chosen device is missing or failed; playing on the Windows default device until it returns.</summary>
+    Fallback = 1,
+
+    /// <summary>No output device works at all; the service keeps retrying.</summary>
+    NoDevice = 2,
+}
+
+/// <summary>An audio render device the service can play to (a WASAPI endpoint, e.g. "Dante Virtual Soundcard").</summary>
+/// <param name="Id">Opaque, stable endpoint id; pass it to <c>IAdminApi.SetAudioOutputAsync</c>.</param>
+/// <param name="Name">Friendly name shown to admins.</param>
+/// <param name="IsSystemDefault">True for the device Windows currently uses as the default output.</param>
+public sealed record AudioOutputDeviceDto(string Id, string Name, bool IsSystemDefault);
+
+/// <summary>The chosen output and what the service is actually using.</summary>
+/// <param name="PreferredDeviceId">The admin's choice; null = follow the Windows default device.</param>
+/// <param name="PreferredDeviceName">Last known friendly name of the choice (shown even while it is missing).</param>
+/// <param name="ActiveDeviceName">The device sound is going to now; null when <see cref="AudioOutputStatus.NoDevice"/>.</param>
+/// <param name="Status">See <see cref="AudioOutputStatus"/>.</param>
+public sealed record AudioOutputStateDto(string? PreferredDeviceId, string? PreferredDeviceName, string? ActiveDeviceName, AudioOutputStatus Status);
 
 public sealed record PlaybackStateDto(
     PlaybackStatus Status,

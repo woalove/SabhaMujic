@@ -157,6 +157,14 @@ public interface IAdminApi
     /// </summary>
     Task<CategoryDto> SetCategoryTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, CancellationToken ct = default);
 
+    /// <summary>
+    /// Adds (<paramref name="assigned"/> true) or removes the category on just these tracks, leaving every other track
+    /// and every other category untouched (idempotent; contract 3). Used by edit mode's tick boxes and bulk actions.
+    /// <see cref="ErrorCode.NotFound"/> for an unknown category, <see cref="ErrorCode.InvalidArgument"/> for an unknown
+    /// track id (nothing changes then). Returns the category with its new track count.
+    /// </summary>
+    Task<CategoryDto> SetCategoryOnTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned, CancellationToken ct = default);
+
     /// <summary>Deletes the category (tag); it is removed from every track that had it.</summary>
     Task DeleteCategoryAsync(Guid categoryId, CancellationToken ct = default);
 
@@ -189,6 +197,18 @@ public interface IAdminApi
 
     /// <summary>What the desktop's "Set up a phone" panel shows: setup page, remote address, CA fingerprint.</summary>
     Task<PhoneSetupInfoDto> GetPhoneSetupInfoAsync(CancellationToken ct = default);
+
+    // Audio output (contract 3).
+    /// <summary>The render devices the service can see right now (enabled endpoints only), default device first.</summary>
+    Task<IReadOnlyList<AudioOutputDeviceDto>> GetAudioOutputDevicesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Chooses the output device by <see cref="AudioOutputDeviceDto.Id"/>, or null to follow the Windows default. The
+    /// choice is saved and survives restarts. If that device is missing later, the service plays on the Windows default
+    /// (<see cref="AudioOutputStatus.Fallback"/>) and switches back automatically when it reappears.
+    /// <see cref="ErrorCode.NotFound"/> when the id is not a current device (nothing changes then).
+    /// </summary>
+    Task<AudioOutputStateDto> SetAudioOutputAsync(string? deviceId, CancellationToken ct = default);
 
     /// <summary>Forgets a remembered phone; it is signed out at once.</summary>
     Task RevokeDeviceAsync(Guid deviceId, CancellationToken ct = default);

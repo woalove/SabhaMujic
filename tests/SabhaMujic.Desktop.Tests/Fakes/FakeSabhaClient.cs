@@ -484,6 +484,16 @@ public sealed class FakeAdmin(FakeSabhaClient c) : IAdminApi
             new PhoneSetupInfoDto("http://pc.local:8080/", "https://pc.local:8443/", null, IsRemoteRunning: true));
     }
 
+    // TEMPORARY (contract 3 scaffold): implemented by the desktop agent before merge.
+    public Task<CategoryDto> SetCategoryOnTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned, CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
+    public Task<IReadOnlyList<AudioOutputDeviceDto>> GetAudioOutputDevicesAsync(CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
+    public Task<AudioOutputStateDto> SetAudioOutputAsync(string? deviceId, CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
     public Task RevokeDeviceAsync(Guid deviceId, CancellationToken ct = default)
     {
         c.Record(nameof(RevokeDeviceAsync), deviceId);

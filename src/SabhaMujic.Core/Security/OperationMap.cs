@@ -59,6 +59,7 @@ public static class OperationMap
         [$"{nameof(IAdminApi)}.{nameof(IAdminApi.RenameCategoryAsync)}"] = Operation.ManageCategories,
         [$"{nameof(IAdminApi)}.{nameof(IAdminApi.ReorderCategoriesAsync)}"] = Operation.ManageCategories,
         [$"{nameof(IAdminApi)}.{nameof(IAdminApi.SetCategoryTracksAsync)}"] = Operation.ManageCategoryMembership,
+        [$"{nameof(IAdminApi)}.{nameof(IAdminApi.SetCategoryOnTracksAsync)}"] = Operation.ManageCategoryMembership,
         [$"{nameof(IAdminApi)}.{nameof(IAdminApi.DeleteCategoryAsync)}"] = Operation.ManageCategories,
         [$"{nameof(IAdminApi)}.{nameof(IAdminApi.UpdateTrackAsync)}"] = Operation.ManageTracks,
         [$"{nameof(IAdminApi)}.{nameof(IAdminApi.DeleteTrackAsync)}"] = Operation.ManageTracks,
@@ -71,6 +72,8 @@ public static class OperationMap
         [$"{nameof(IAdminApi)}.{nameof(IAdminApi.GetDevicesAsync)}"] = Operation.ManageDevices,
         [$"{nameof(IAdminApi)}.{nameof(IAdminApi.GetPhoneSetupInfoAsync)}"] = Operation.ManageDevices,
         [$"{nameof(IAdminApi)}.{nameof(IAdminApi.RevokeDeviceAsync)}"] = Operation.ManageDevices,
+        [$"{nameof(IAdminApi)}.{nameof(IAdminApi.GetAudioOutputDevicesAsync)}"] = Operation.ManageAudioOutput,
+        [$"{nameof(IAdminApi)}.{nameof(IAdminApi.SetAudioOutputAsync)}"] = Operation.ManageAudioOutput,
     }.ToFrozenDictionary();
 
     public static Operation For(string interfaceName, string methodName) =>

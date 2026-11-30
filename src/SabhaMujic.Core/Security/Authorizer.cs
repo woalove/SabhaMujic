@@ -43,6 +43,7 @@ public static class Authorizer
         [Operation.ManageLoopPoints] = AccessLevel.Admin,
         [Operation.ManageUsers] = AccessLevel.Admin,
         [Operation.ManageDevices] = AccessLevel.Admin,
+        [Operation.ManageAudioOutput] = AccessLevel.Admin,
     }.ToFrozenDictionary();
 
     /// <summary>The only operations an anonymous remote caller may use: signing in (password, or a stored session).</summary>

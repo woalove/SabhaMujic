@@ -32,6 +32,8 @@ public enum Operation
     ManageLoopPoints,
     ManageUsers,
     ManageDevices,
+    /// <summary>Choose the audio output device (e.g. Dante Virtual Soundcard) and list the available devices.</summary>
+    ManageAudioOutput,
 }
 
 /// <summary>The level an operation needs. How a caller meets it depends on its transport (see <see cref="Authorizer"/>).</summary>

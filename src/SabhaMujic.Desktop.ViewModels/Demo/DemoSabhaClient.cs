@@ -1225,6 +1225,16 @@ public sealed class DemoSabhaClient : ISabhaClient
                 string.Join(":", Enumerable.Range(0, 32).Select(i => ((i * 37 + 11) % 256).ToString("X2", System.Globalization.CultureInfo.InvariantCulture))),
                 IsRemoteRunning: true), admin: true);
 
+        // TEMPORARY (contract 3 scaffold): implemented by the desktop agent before merge.
+        public Task<CategoryDto> SetCategoryOnTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned, CancellationToken ct = default) =>
+            throw new NotImplementedException();
+
+        public Task<IReadOnlyList<AudioOutputDeviceDto>> GetAudioOutputDevicesAsync(CancellationToken ct = default) =>
+            throw new NotImplementedException();
+
+        public Task<AudioOutputStateDto> SetAudioOutputAsync(string? deviceId, CancellationToken ct = default) =>
+            throw new NotImplementedException();
+
         public Task RevokeDeviceAsync(Guid deviceId, CancellationToken ct = default) => s.Run(() =>
         {
             if (s._devices.RemoveAll(d => d.Id == deviceId) == 0)
