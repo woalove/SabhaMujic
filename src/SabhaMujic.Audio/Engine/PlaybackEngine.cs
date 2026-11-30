@@ -26,6 +26,7 @@ public sealed class PlaybackEngine : IDisposable
     private const int MaxCachedAnalyses = 256;
 
     private readonly IAudioOutput _output;
+    private readonly ISelectableAudioOutput? _selectableOutput;
     private readonly IAudioDecoderFactory _decoders;
     private readonly ITrackResolver _resolver;
     private readonly PlaybackEngineOptions _options;
@@ -50,6 +51,8 @@ public sealed class PlaybackEngine : IDisposable
     private double _crossfadeSeconds;
     private string? _error;
     private string? _deviceError;
+    private AudioOutputState? _lastOutputState;
+    private AudioOutputStateDto? _lastOutputDto;
     private TrackSession? _current;
     private Planned? _planned;
     private PlaybackVoice? _planBlockedFor;
@@ -70,6 +73,7 @@ public sealed class PlaybackEngine : IDisposable
     public PlaybackEngine(IAudioOutput output, IAudioDecoderFactory decoders, ITrackResolver resolver, PlaybackEngineOptions? options = null)
     {
         _output = output ?? throw new ArgumentNullException(nameof(output));
+        _selectableOutput = output as ISelectableAudioOutput;
         _decoders = decoders ?? throw new ArgumentNullException(nameof(decoders));
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _options = options ?? new PlaybackEngineOptions();
@@ -83,8 +87,17 @@ public sealed class PlaybackEngine : IDisposable
 
         _output.DeviceLost += OnDeviceLost;
         _output.DeviceRestored += OnDeviceRestored;
+        if (_selectableOutput is not null)
+        {
+            _selectableOutput.OutputStateChanged += OnOutputStateChanged;
+        }
+
         _output.Init(_mixer);
         _output.Play();
+
+        // The first open has happened: the initial snapshot reports the device actually in use.
+        _lastCore = BuildCore();
+        _snapshot = new Snapshot(_lastCore, null, 0);
 
         _controlThread = new Thread(ControlLoop) { IsBackground = true, Name = "SabhaMujic playback control" };
         _controlThread.Start();
@@ -518,6 +531,10 @@ public sealed class PlaybackEngine : IDisposable
 
         _output.DeviceLost -= OnDeviceLost;
         _output.DeviceRestored -= OnDeviceRestored;
+        if (_selectableOutput is not null)
+        {
+            _selectableOutput.OutputStateChanged -= OnOutputStateChanged;
+        }
         try
         {
             _output.Stop();
@@ -1369,7 +1386,21 @@ public sealed class PlaybackEngine : IDisposable
             _muted,
             _loopMode,
             _crossfadeSeconds,
-            error);
+            error,
+            CurrentOutputDto());
+    }
+
+    /// <summary>The output's device state as published in <see cref="PlaybackStateDto.AudioOutput"/> (mapped once per change).</summary>
+    private AudioOutputStateDto? CurrentOutputDto()
+    {
+        var state = _selectableOutput?.OutputState;
+        if (!ReferenceEquals(state, _lastOutputState))
+        {
+            _lastOutputState = state;
+            _lastOutputDto = state?.ToDto();
+        }
+
+        return _lastOutputDto;
     }
 
     private void Publish()
@@ -1434,7 +1465,10 @@ public sealed class PlaybackEngine : IDisposable
             core.CrossfadeSeconds,
             core.Error,
             snapshot.Revision,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow)
+        {
+            AudioOutput = core.AudioOutput,
+        };
     }
 
     /// <summary>Records and raises a load failure; returns the client-safe reason.</summary>
@@ -1466,6 +1500,9 @@ public sealed class PlaybackEngine : IDisposable
     private void OnDeviceLost(object? sender, AudioDeviceEventArgs e) => PostInternal(() => _deviceError = "Audio output device lost; reconnecting.");
 
     private void OnDeviceRestored(object? sender, AudioDeviceEventArgs e) => PostInternal(() => _deviceError = null);
+
+    /// <summary>Wakes the control thread; the next publication reads the new state (playback itself is not touched).</summary>
+    private void OnOutputStateChanged(object? sender, AudioOutputState e) => PostInternal(static () => { });
 
     private QueueItemDto? FindItem(Guid queueItemId) => _queue.Snapshot().Items.FirstOrDefault(i => i.QueueItemId == queueItemId);
 
@@ -1537,7 +1574,8 @@ public sealed class PlaybackEngine : IDisposable
         bool Muted,
         LoopMode LoopMode,
         double CrossfadeSeconds,
-        string? Error);
+        string? Error,
+        AudioOutputStateDto? AudioOutput);
 
     private sealed record Snapshot(StateCore Core, PlaybackVoice? Voice, long Revision);
 

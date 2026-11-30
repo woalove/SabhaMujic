@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using NAudio.Wave;
+using SabhaMujic.Contracts;
 
 namespace SabhaMujic.Audio.Output;
 
@@ -13,10 +14,22 @@ public delegate void RenderedSamplesHandler(ReadOnlySpan<float> samples);
 /// <item>Manual mode (<see cref="CreateManual"/>): nothing runs by itself; <see cref="Pump(int)"/> renders an exact number
 /// of frames on the calling thread, waiting for read-ahead first so results are deterministic.</item>
 /// </list>
+/// <para>
+/// Devices are scripted (<see cref="AddDevice"/>, <see cref="RemoveDevice"/>, <see cref="SetDefaultDevice"/>,
+/// <see cref="SetDeviceFailing"/>) so device selection, fallback and switch-back can be tested without hardware. It starts
+/// with one default device, <see cref="DefaultDeviceId"/>. Routing follows <see cref="AudioOutputRouting"/> exactly like
+/// the WASAPI output; while no device works (<see cref="AudioOutputStatus.NoDevice"/>) nothing is rendered and
+/// <see cref="DeviceLost"/> is raised, like a real device loss.
+/// </para>
 /// </summary>
-public sealed class NullRealtimeOutput : IAudioOutput
+public sealed class NullRealtimeOutput : ISelectableAudioOutput
 {
     public const int BlockFrames = 480;
+
+    /// <summary>Id of the device every instance starts with (the system default).</summary>
+    public const string DefaultDeviceId = "null-output";
+
+    public const string DefaultDeviceName = "Silent output";
 
     private readonly object _gate = new();
     private readonly float[] _block = new float[BlockFrames * AudioFormat.Channels];
@@ -26,6 +39,16 @@ public sealed class NullRealtimeOutput : IAudioOutput
     private volatile bool _disposed;
     private long _framesRendered;
     private double _speedFactor;
+
+    // Scripted devices (guarded by _gate).
+    private readonly List<FakeDevice> _devices = [new(DefaultDeviceId, DefaultDeviceName)];
+    private string? _defaultDeviceId = DefaultDeviceId;
+    private string? _preferredId;
+    private string? _preferredName;
+    private bool _initialized;
+    private bool _lost;
+    private AudioOutputState _outputState = AudioOutputState.None;
+    private volatile bool _hasDevice = true;
 
     /// <param name="speedFactor">Real-time multiplier for the background thread (ignored in manual mode).</param>
     /// <param name="manual">True for <see cref="Pump(int)"/>-driven rendering without a thread.</param>
@@ -38,6 +61,8 @@ public sealed class NullRealtimeOutput : IAudioOutput
     public event EventHandler<AudioDeviceEventArgs>? DeviceLost;
 
     public event EventHandler<AudioDeviceEventArgs>? DeviceRestored;
+
+    public event EventHandler<AudioOutputState>? OutputStateChanged;
 
     public bool IsManual { get; }
 
@@ -73,7 +98,84 @@ public sealed class NullRealtimeOutput : IAudioOutput
         }
 
         _provider = provider;
+        lock (_gate)
+        {
+            _initialized = true;
+        }
+
+        Reevaluate();
     }
+
+    public AudioOutputState OutputState
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _outputState;
+            }
+        }
+    }
+
+    public IReadOnlyList<AudioOutputDevice> GetDevices()
+    {
+        lock (_gate)
+        {
+            return AudioOutputRouting.Sort(ListedLocked());
+        }
+    }
+
+    public void SetPreferredDevice(string? deviceId, string? nameHint)
+    {
+        lock (_gate)
+        {
+            _preferredId = deviceId;
+            _preferredName = deviceId is null ? null : nameHint;
+            if (!_initialized)
+            {
+                _outputState = AudioOutputRouting.StateFor(_preferredId, _preferredName, null, AudioOutputStatus.NoDevice, ListedLocked());
+                return;
+            }
+        }
+
+        Reevaluate();
+    }
+
+    /// <summary>Scripting: a device appears (optionally as the new system default).</summary>
+    public void AddDevice(string id, string name, bool makeDefault = false) => Script(() =>
+    {
+        _devices.RemoveAll(d => AudioOutputRouting.IdComparer.Equals(d.Id, id));
+        _devices.Add(new FakeDevice(id, name));
+        if (makeDefault)
+        {
+            _defaultDeviceId = id;
+        }
+    });
+
+    /// <summary>Scripting: a device disappears (unplugged, disabled, Dante Virtual Soundcard stopped).</summary>
+    public void RemoveDevice(string id) => Script(() =>
+    {
+        _devices.RemoveAll(d => AudioOutputRouting.IdComparer.Equals(d.Id, id));
+        if (_defaultDeviceId is not null && AudioOutputRouting.IdComparer.Equals(_defaultDeviceId, id))
+        {
+            _defaultDeviceId = null;
+        }
+    });
+
+    /// <summary>Scripting: the system default device changes (null: no default).</summary>
+    public void SetDefaultDevice(string? id) => Script(() => _defaultDeviceId = id);
+
+    /// <summary>Scripting: a listed device fails to open or stops working (true), or works again (false).</summary>
+    public void SetDeviceFailing(string id, bool failing) => Script(() =>
+    {
+        foreach (var device in _devices)
+        {
+            if (AudioOutputRouting.IdComparer.Equals(device.Id, id))
+            {
+                device.Failing = failing;
+            }
+        }
+    });
 
     public void Play()
     {
@@ -129,7 +231,7 @@ public sealed class NullRealtimeOutput : IAudioOutput
         }
 
         var provider = _provider;
-        if (provider is null || _state != PlaybackState.Playing)
+        if (provider is null || _state != PlaybackState.Playing || !_hasDevice)
         {
             return 0;
         }
@@ -169,6 +271,91 @@ public sealed class NullRealtimeOutput : IAudioOutput
         _thread?.Join(TimeSpan.FromSeconds(2));
     }
 
+    private void Script(Action change)
+    {
+        lock (_gate)
+        {
+            change();
+        }
+
+        Reevaluate();
+    }
+
+    private IReadOnlyList<AudioOutputDevice> ListedLocked() =>
+        _devices.Select(d => new AudioOutputDevice(d.Id, d.Name,
+            _defaultDeviceId is not null && AudioOutputRouting.IdComparer.Equals(d.Id, _defaultDeviceId))).ToArray();
+
+    /// <summary>Routes like the WASAPI output: the first planned device that is not failing wins.</summary>
+    private void Reevaluate()
+    {
+        AudioOutputState state;
+        bool changed;
+        bool raiseLost = false;
+        bool raiseRestored = false;
+        lock (_gate)
+        {
+            if (!_initialized || _disposed)
+            {
+                return;
+            }
+
+            var listed = ListedLocked();
+            AudioOutputDevice? active = null;
+            var status = AudioOutputStatus.NoDevice;
+            foreach (var (device, candidateStatus) in AudioOutputRouting.Plan(_preferredId, listed))
+            {
+                if (!_devices.Single(d => AudioOutputRouting.IdComparer.Equals(d.Id, device.Id)).Failing)
+                {
+                    active = device;
+                    status = candidateStatus;
+                    break;
+                }
+            }
+
+            state = AudioOutputRouting.StateFor(_preferredId, _preferredName, active, status, listed);
+            if (state.PreferredDeviceName is not null)
+            {
+                _preferredName = state.PreferredDeviceName;
+            }
+
+            changed = state != _outputState;
+            _outputState = state;
+            _hasDevice = active is not null;
+            if (active is null && !_lost)
+            {
+                _lost = raiseLost = true;
+            }
+            else if (active is not null && _lost)
+            {
+                _lost = false;
+                raiseRestored = true;
+            }
+        }
+
+        if (changed)
+        {
+            OutputStateChanged?.Invoke(this, state);
+        }
+
+        if (raiseLost)
+        {
+            DeviceLost?.Invoke(this, new AudioDeviceEventArgs("No audio output device is available."));
+        }
+        else if (raiseRestored)
+        {
+            DeviceRestored?.Invoke(this, new AudioDeviceEventArgs($"Audio output restored on {state.ActiveDeviceName}."));
+        }
+    }
+
+    private sealed class FakeDevice(string id, string name)
+    {
+        public string Id { get; } = id;
+
+        public string Name { get; } = name;
+
+        public bool Failing { get; set; }
+    }
+
     private void RenderBlock(ISampleProvider provider, Span<float> destination)
     {
         int read = provider.Read(destination);
@@ -189,7 +376,7 @@ public sealed class NullRealtimeOutput : IAudioOutput
         while (!_disposed)
         {
             var provider = _provider;
-            if (_state != PlaybackState.Playing || provider is null)
+            if (_state != PlaybackState.Playing || provider is null || !_hasDevice)
             {
                 wasPlaying = false;
                 Thread.Sleep(5);
