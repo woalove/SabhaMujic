@@ -50,14 +50,34 @@ Notes:
 
 A track can be in **several categories** (for example both "Dhun" and "Morning"). Each category is a tab at the top of the **Library**, and a track shows a coloured tag for each of its categories.
 
-**Admin → Categories**: **New category**, **Rename**, **Delete**, and the up/down arrows to change the order of the Library tabs. Category names must be unique. Deleting a category removes it from its tracks but doesn't delete the tracks; tracks with no other category become uncategorized.
+**Admin → Categories**: **New category**, the up/down arrows to change the order of the Library tabs, and **Delete**. Type in a category's name box to rename it: it saves by itself (when you press Enter, leave the box, or stop typing for a moment). Category names must be unique. Deleting a category removes it from its tracks but doesn't delete the tracks.
 
-There are two ways to put tracks in categories:
+### Edit mode: categorise many tracks at once
 
-- **From a track:** in the Library, right-click a track → **Categories…** (or use the track's **Categories…** button). Tick every category it belongs to, then click **Save**. **New category** adds one on the spot. **Admin → Tracks** has the same ticks under **Categories (tick all that apply)**.
-- **From a category:** in **Admin → Categories**, click **Add tracks…** next to the category, or right-click its tab in the Library → **Add tracks…**. Search, tick the tracks that belong in it, and click **Save**. Their other categories are kept.
+The quickest way. In the **Library** (or inside any **playlist**), click **Edit**. Every track becomes a row with:
 
-These options only show while an administrator is signed in.
+- its **title** and **artist** in boxes you can type in;
+- **a tick box for every category** (one column per category, with its coloured dot);
+- a **delete** button in the Library, or a **remove from playlist** button in a playlist.
+
+**Everything saves as you go**; there's no Save button. A small "Saving… / Saved" note shows it worked. If a change can't be saved, it's undone on screen and a message says why. **Esc** in a box puts the old text back. A title can't be empty.
+
+To change many tracks at once, tick the boxes at the left of the rows and use the bar that appears: **Add category ▾**, **Remove category ▾**, **Delete N tracks…** (Library) or **Remove N from playlist** (playlist). **+ New category** adds a new column. Click **Done** to leave edit mode.
+
+Also in edit mode, each category tab in the Library has a **×** to delete that category, and right-clicking a tab offers **Add tracks…** and **Delete category…**.
+
+Other ways, for one track or one category:
+
+- **From a track:** right-click a track → **Categories…**, tick its categories. **Admin → Tracks** has the same ticks, and its title and artist boxes also save by themselves.
+- **From a category:** **Admin → Categories** → **Add tracks…**, or right-click its Library tab → **Add tracks…**.
+
+All of these only show while an administrator is signed in.
+
+### Deleting
+
+- **A track** (removes it from the library, every playlist and the queue): edit mode's delete button, the bulk bar, or right-click → **Delete track…**. You're asked to confirm.
+- **A category**: see above. Its tracks stay.
+- **Remove from a playlist** (the track stays in the library): edit mode, the bulk bar, or right-click in the playlist. No question is asked, but an **Undo** button shows for 5 seconds.
 
 ## Tracks and Smart Loop
 
@@ -96,6 +116,21 @@ These are on the now-playing bar for everyone, and the service keeps them across
 - **Loop mode** cycles **Off → Smart Loop → Repeat queue**. Off plays the queue once and stops; Smart Loop repeats the current track's loop region; Repeat queue starts the queue again from the top when it ends.
 - **Crossfade** between tracks: 0–12 seconds (6 by default). Silence at the end of a track is skipped, so the fade starts where the music actually ends.
 - **Volume** and **mute**.
+
+## Audio output (Dante Virtual Soundcard)
+
+**Admin → Audio output** chooses where SabhaMujic plays. **Windows default** (the first choice) follows the PC's default sound output. Below it is every playback device the PC has, for example **Dante Virtual Soundcard**. Picking one applies it straight away and is remembered after restarts. **Refresh** reloads the list.
+
+For Dante:
+
+1. In **Dante Virtual Soundcard**, choose **WDM** mode (not ASIO) and start it. In Dante Controller, route the PC's transmit channels **1 and 2** to the console or amp.
+2. In SabhaMujic, **Admin → Audio output** → choose **Dante Virtual Soundcard**.
+
+SabhaMujic sends left and right to Dante channels 1 and 2. Any other channels stay silent, whatever channel count DVS is set to. It also matches whatever sample rate DVS uses (44.1, 48, 88.2 or 96 kHz).
+
+**If the chosen device goes away** (DVS stopped, the network down, the device disabled), playback carries on through the Windows default output. An amber banner on the PC and the phone says so: "Dante Virtual Soundcard isn't available, so playing on Speakers…". When the device comes back, SabhaMujic switches back to it by itself, usually within a few seconds. A red banner means no output works at all; SabhaMujic keeps retrying.
+
+This hasn't been tried with a real Dante setup yet (see [TESTING.md](TESTING.md)).
 
 ## Playlists and the queue
 

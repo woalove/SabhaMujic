@@ -34,7 +34,8 @@ const ICONS = {
   trash: { stroke: ['M4.5 7h15', 'M9.5 7V4.5h5V7', 'M6.5 7l1 13h9l1-13'] },
   close: { stroke: ['M6 6l12 12', 'M18 6L6 18'] },
   loop: { stroke: ['M4 12a6 6 0 0 1 6-6h8', 'M15 3l3 3-3 3', 'M20 12a6 6 0 0 1-6 6H6', 'M9 21l-3-3 3-3'] },
-  'play-next': { stroke: ['M4 6h10', 'M4 11h10', 'M4 16h6', 'M15 13.5v6l5-3z'] },
+  // Same drawing as the desktop's Icon.PlayNext: playing item (triangle), the inserted one (plus), the rest of the queue.
+  'play-next': { stroke: ['M4.5 3.5l4 2-4 2z', 'M12 5.5h8', 'M6.5 10v4', 'M4.5 12h4', 'M12 12h8', 'M4.5 18.5h15.5'] },
   signout: { stroke: ['M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14', 'M10 8l-4 4 4 4', 'M6 12h10'] },
 };
 

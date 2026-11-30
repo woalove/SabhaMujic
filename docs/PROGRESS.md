@@ -12,6 +12,14 @@ _Last updated: 2026-11-23 (v2 in progress, see below). v1 status as of 2026-11-1
 | Docs (ADMIN_GUIDE, SETUP, TROUBLESHOOTING, WINDOWS_TEST_CHECKLIST) for v2 | Done (b0c4fa8) |
 | Manual Windows CI run + new installer | Run 52 all green; `installer-0.1.52` published. Next: `docs/WINDOWS_TEST_CHECKLIST.md` v2 section on the sabha PC + iPhone |
 
+## v2.1 (requested 2026-11-26)
+| Item | State |
+|---|---|
+| Play next icon wrong (icon font) → vector icons on desktop and phone | Merged; contact sheet reviewed; **Windows rendering unverified** |
+| Edit mode in Library and playlists: tick-box per category, bulk add/remove, autosave | Merged; Linux VM tests; **WPF unverified** |
+| Names autosave; delete track, delete category, remove from playlist (+undo) | Merged; **WPF unverified** |
+| Route audio to Dante Virtual Soundcard (WASAPI/WDM picker, fallback + switch-back) | Merged; Linux tests with scripted devices; **Windows CI and real DVS unverified** |
+
 ## Completion summary (Step 8 criteria)
 See `docs/TESTING.md` → "Verification status of completion criteria" for evidence per item.
 

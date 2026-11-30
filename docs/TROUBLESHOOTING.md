@@ -66,9 +66,16 @@ Playing audio from a Windows service hasn't been verified on real PCs yet (see [
 
 1. Check the obvious first: the app's **mute** button and **volume**; the Windows volume; the speakers or mixer are on and connected.
 2. Is anything actually playing? The now-playing bar should show **Playing** and a moving position. If the queue is empty or the status is **Stopped**, start a track.
-3. The service plays to the **default playback device**. Open **Settings → System → Sound** and make sure the right output is selected. When the default device changes or a device is unplugged, the service moves to the current default and keeps retrying while there is none.
+3. Check **Admin → Audio output**. If it's set to **Windows default**, open **Settings → System → Sound** and make sure the right output is selected there. If a specific device is chosen (for example Dante), see the next section. When the device in use disappears, the service moves to the Windows default and keeps retrying while there is none.
 4. Restart the service (`Restart-Service SabhaMujic` in **PowerShell (admin)**). The queue comes back stopped at the current track; press **Play** to continue near where it was.
 5. Look in the service log for lines mentioning the audio device or "Playback problem for track …". A track that can't be read is skipped and logged.
+
+## Dante Virtual Soundcard: not listed, or "isn't available, so playing on…"
+
+- **Not in the list under Admin → Audio output:** DVS must be running and in **WDM** mode (ASIO mode doesn't create a Windows sound device). Start DVS, then click **Refresh**. Also check that the device isn't disabled in **Settings → System → Sound → All sound devices**.
+- **Amber banner "… isn't available, so playing on …":** the chosen device stopped working, so the sound went to the Windows default instead. Usual causes: DVS was stopped, the Dante network or licence isn't working, or the PC's network adapter changed. Fix that and SabhaMujic switches back by itself within a few seconds; you don't need to choose it again.
+- **Sound on Dante but in the wrong place:** SabhaMujic always uses DVS channels **1 and 2**. Check the routing in Dante Controller.
+- **Don't want the PC speakers to play when Dante drops out?** Mute or turn down the PC's own speakers. SabhaMujic always falls back to the Windows default device.
 
 ## First-time setup says to "Run as administrator"
 
