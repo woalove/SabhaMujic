@@ -1,7 +1,9 @@
 // E2E host for the SabhaMujic web remote. Starts the real application layer and RemoteHost (HTTPS + bootstrap) on
 // loopback with a temp database/store and a scripted playback backend, then speaks a line protocol:
 //   stdout (JSON lines): {"event":"ready",…}, {"event":"setup",…}, {"event":"restarted"}, {"event":"state",…}, {"event":"devices",…}
-//   stdin:  "setup" | "restart" | "state" | "devices" | "quit"
+//   stdin:  "setup" | "restart" | "state" | "devices" | "output ok|fallback|nodevice" | "quit"
+//   ("output" simulates the PC's audio output: Dante Virtual Soundcard chosen, then missing or no device at all; it answers
+//   {"event":"output",…})
 // Accounts: administrators "admin"/"admin-pass" and "helper"/"helper-pass"; a volunteer account "sevak"/"sevak-pass" from
 // before contract v2 (it must be refused by the remote).
 // Usage: dotnet SabhaMujic.RemoteE2EHost.dll [--https-port 0] [--bootstrap-port 0]
@@ -99,6 +101,17 @@ while ((line = await Console.In.ReadLineAsync()) is not null)
             case "state":
                 var state = backend.GetState();
                 Emit(new { @event = "state", state.Status, state.CurrentTrackId, queueCount = backend.GetQueue().Items.Count, connections = remote.ConnectionCount });
+                break;
+            case "output":
+                const string dante = "Dante Virtual Soundcard";
+                AudioOutputStateDto output = parts.ElementAtOrDefault(1) switch
+                {
+                    "fallback" => new("{dante}", dante, "Speakers (Realtek)", AudioOutputStatus.Fallback),
+                    "nodevice" => new("{dante}", dante, null, AudioOutputStatus.NoDevice),
+                    _ => new("{dante}", dante, dante, AudioOutputStatus.Ok),
+                };
+                await backend.SetAudioOutputAsync(output);
+                Emit(new { @event = "output", status = output.Status.ToString() });
                 break;
             case "devices":
                 var devices = await admin.GetDevicesAsync();

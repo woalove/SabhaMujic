@@ -1,6 +1,6 @@
 // @ts-check
 // Now Playing: big title, artist, category pills, interpolated position + seek, transport (filled accent play/pause
-// circle), volume/mute, loop mode and crossfade, status pills (Crossfading, Smart Loop), up next.
+// circle), volume/mute, loop mode and crossfade, status pills (Crossfading, Smart Loop, audio output warning), up next.
 
 import { byId } from '../dom.js';
 import { formatTime } from '../format.js';
@@ -9,6 +9,23 @@ import { categoryPills, updateRangeFill } from '../ui.js';
 
 /** @typedef {import('../context.js').AppContext} AppContext */
 /** @typedef {import('../types.js').LoopMode} LoopMode */
+/** @typedef {import('../types.js').AudioOutputState} AudioOutputState */
+
+/**
+ * The audio output warning: Fallback (amber) when the chosen device (e.g. Dante Virtual Soundcard) is missing and the PC
+ * plays on the Windows default, NoDevice (danger) when nothing plays. Null when all is well (or the service is older).
+ * @param {AudioOutputState | null | undefined} output
+ * @returns {{ text: string, tone: 'tag-amber' | 'tag-danger' } | null}
+ */
+export function outputWarning(output) {
+  if (!output || output.status === 'Ok') return null;
+  if (output.status === 'Fallback') {
+    const preferred = output.preferredDeviceName || 'The chosen output';
+    const active = output.activeDeviceName || 'the default device';
+    return { text: `${preferred} unavailable · playing on ${active}`, tone: 'tag-amber' };
+  }
+  return { text: 'No audio output device · retrying', tone: 'tag-danger' };
+}
 
 const LABELS = /** @type {const} */ ({
   Idle: 'Idle',
@@ -29,6 +46,7 @@ export function mountNowPlaying(ctx) {
   const status = byId('np-status', HTMLElement);
   const xfadeBadge = byId('np-xfade', HTMLElement);
   const smartBadge = byId('np-smart', HTMLElement);
+  const outputBadge = byId('np-output', HTMLElement);
   const error = byId('np-error', HTMLElement);
   const seek = byId('np-seek', HTMLInputElement);
   const pos = byId('np-pos', HTMLElement);
@@ -105,6 +123,10 @@ export function mountNowPlaying(ctx) {
     status.className = `pill ${state?.status === 'Error' ? 'tag-danger' : isPlaying() ? 'tag-accent' : ''}`.trim();
     xfadeBadge.hidden = state?.status !== 'Crossfading';
     smartBadge.hidden = state?.loopMode !== 'SmartLoop';
+    const warning = outputWarning(state?.audioOutput);
+    outputBadge.hidden = !warning;
+    outputBadge.textContent = warning?.text ?? '';
+    outputBadge.className = `pill output-pill ${warning?.tone ?? ''}`.trim();
     const message = state?.status === 'Error' ? state.errorMessage || 'Playback error.' : state?.errorMessage ?? null;
     error.hidden = !message;
     error.textContent = message ?? '';

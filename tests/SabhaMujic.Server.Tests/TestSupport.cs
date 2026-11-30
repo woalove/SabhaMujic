@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text;
 using Dapper;
+using SabhaMujic.Audio.Mixing;
+using SabhaMujic.Audio.Output;
 using SabhaMujic.Client;
 using SabhaMujic.Contracts;
 using SabhaMujic.Core.Playback;
@@ -226,8 +228,10 @@ public sealed class TestServer : IAsyncDisposable
         Database = new SqliteDatabase(Path.Combine(root, "db", "test.db"), Clock);
         Store = new ProtectedStore(Path.Combine(root, "Library"), NoOpStoreAcl.Instance);
         Uploads = new UploadStaging(Path.Combine(root, "Uploads"), NoOpStoreAcl.Instance, Clock);
+        Output.Init(new CrossfadeMixer());
         App = new ServerApplication(new ServerDependencies
         {
+            AudioOutput = Output,
             Database = Database,
             Store = Store,
             Uploads = Uploads,
@@ -256,6 +260,9 @@ public sealed class TestServer : IAsyncDisposable
     public FakeAudioProbe Probe { get; } = new();
 
     public FakeAnalysisQueue AnalysisQueue { get; } = new();
+
+    /// <summary>The output whose (scripted) devices admins choose; manual, so it never renders by itself.</summary>
+    public NullRealtimeOutput Output { get; } = NullRealtimeOutput.CreateManual();
 
     public ServerApplication App { get; }
 
@@ -390,6 +397,7 @@ public sealed class TestServer : IAsyncDisposable
 
         await StopPipeAsync();
         App.Dispose();
+        Output.Dispose();
         Database.ClearPool();
         try
         {

@@ -21,6 +21,17 @@
  * @property {number} revision
  * @property {string} timestamp
  * @property {string} serverEpoch
+ * @property {AudioOutputState | null} [audioOutput] Where the sound is going (contract 3); absent from older services.
+ */
+
+/** @typedef {'Ok' | 'Fallback' | 'NoDevice'} AudioOutputStatus */
+
+/**
+ * @typedef {object} AudioOutputState
+ * @property {string | null} preferredDeviceId The admin's choice; null = follow the Windows default device.
+ * @property {string | null} preferredDeviceName Last known name of the choice (kept while it is missing).
+ * @property {string | null} activeDeviceName The device sound goes to now; null with NoDevice.
+ * @property {AudioOutputStatus} status
  */
 
 /** @typedef {{ queueItemId: string, trackId: string }} QueueItem */

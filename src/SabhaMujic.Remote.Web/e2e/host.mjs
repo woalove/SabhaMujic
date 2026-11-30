@@ -70,6 +70,15 @@ export class E2EHost {
     return this.next('setup');
   }
 
+  /**
+   * Simulates the PC's audio output (Dante Virtual Soundcard chosen): Ok, missing (fallback to the default) or no device.
+   * @param {'ok' | 'fallback' | 'nodevice'} status
+   */
+  async output(status) {
+    this.send(`output ${status}`);
+    return this.next('output');
+  }
+
   /** @returns {Promise<string[]>} the remembered phones' names */
   async devices() {
     this.send('devices');

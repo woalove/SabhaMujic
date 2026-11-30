@@ -105,6 +105,13 @@ public sealed class SabhaHost : IAsyncDisposable
         Resolver = new StoreTrackResolver(new SqliteTrackRepository(Database), new SqliteTrackAnalysisRepository(Database), Store,
             loggers.CreateLogger<StoreTrackResolver>());
         Output = _options.OutputFactory?.Invoke() ?? new NullRealtimeOutput();
+        if (Output is ISelectableAudioOutput selectable)
+        {
+            // Before the engine opens the output: the first open already uses the chosen device (e.g. Dante).
+            await AudioOutputService.RestorePreferenceAsync(new SqliteSettingsRepository(Database), selectable,
+                loggers.CreateLogger<AudioOutputService>(), ct).ConfigureAwait(false);
+        }
+
         Engine = new PlaybackEngine(Output, Decoders, Resolver, _options.Engine);
         Playback = new EnginePlaybackBackend(Engine, Resolver, loggers.CreateLogger<EnginePlaybackBackend>(), clock, _options.StateHeartbeat);
 
@@ -131,6 +138,7 @@ public sealed class SabhaHost : IAsyncDisposable
             Options = _options.Server,
             LoggerFactory = loggers,
             Events = events,
+            AudioOutput = Output as ISelectableAudioOutput,
         });
 
         _persistence = new PlaybackPersistence(App.PlaybackState, Playback, loggers.CreateLogger<PlaybackPersistence>(), clock, _options.PersistDebounce);

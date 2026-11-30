@@ -291,18 +291,14 @@ public sealed class ApiSession : IAuthApi, ILibraryApi, IPlaybackApi, IPlaylistA
     public Task RevokeDeviceAsync(Guid deviceId, CancellationToken ct = default) =>
         Run(Admin, c => _app.Admin.RevokeDeviceAsync(c, deviceId, ct), ct);
 
-    // TEMPORARY (contract 3 scaffold): authorized like the real methods, but not implemented yet (ErrorCode.Unavailable).
     public Task<CategoryDto> SetCategoryOnTracksAsync(Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned, CancellationToken ct = default) =>
-        Run(Admin, c => NotYetAvailable<CategoryDto>(), ct);
+        Run(Admin, c => _app.Admin.SetCategoryOnTracksAsync(c, categoryId, trackIds, assigned, ct), ct);
 
     public Task<IReadOnlyList<AudioOutputDeviceDto>> GetAudioOutputDevicesAsync(CancellationToken ct = default) =>
-        Run(Admin, c => NotYetAvailable<IReadOnlyList<AudioOutputDeviceDto>>(), ct);
+        Run(Admin, c => _app.AudioOutput.GetDevicesAsync(c, ct), ct);
 
     public Task<AudioOutputStateDto> SetAudioOutputAsync(string? deviceId, CancellationToken ct = default) =>
-        Run(Admin, c => NotYetAvailable<AudioOutputStateDto>(), ct);
-
-    private static Task<T> NotYetAvailable<T>() =>
-        Task.FromException<T>(new SabhaMujicException(ErrorCode.Unavailable, "This feature is not available in this build yet."));
+        Run(Admin, c => _app.AudioOutput.SetAsync(c, deviceId, ct), ct);
 
     // ------------------------------------------------------------------ the choke point
 

@@ -143,6 +143,40 @@ public sealed class CategoryRepositoryTests : IAsyncLifetime
         Assert.Equal(0, cleared!.Value.Category.TrackCount);
         Assert.Equal([bhajan.Id], (await _t.Tracks.GetAsync(a.Id))!.CategoryIds);
     }
+
+    [Fact]
+    public async Task Setting_a_category_on_some_tracks_adds_or_removes_only_there()
+    {
+        var bhajan = await _t.Categories.CreateAsync("Bhajan");
+        var kirtan = await _t.Categories.CreateAsync("Kirtan");
+        var a = await _t.AddTrackAsync("A", categoryId: kirtan.Id);
+        var b = await _t.AddTrackAsync("B", categoryId: bhajan.Id);
+        var c = await _t.AddTrackAsync("C");
+
+        var added = await _t.Categories.SetOnTracksAsync(bhajan.Id, [a.Id, b.Id, a.Id], assigned: true);
+        Assert.Equal(2, added!.Value.Category.TrackCount);
+        Assert.Equal([a.Id], added.Value.ChangedTrackIds); // b already had it
+        Assert.Equal([bhajan.Id, kirtan.Id], (await _t.Tracks.GetAsync(a.Id))!.CategoryIds);
+        Assert.Empty((await _t.Tracks.GetAsync(c.Id))!.CategoryIds);
+
+        var again = await _t.Categories.SetOnTracksAsync(bhajan.Id, [a.Id, b.Id], assigned: true);
+        Assert.Empty(again!.Value.ChangedTrackIds);
+        Assert.Equal(2, again.Value.Category.TrackCount);
+
+        var removed = await _t.Categories.SetOnTracksAsync(bhajan.Id, [a.Id, c.Id], assigned: false);
+        Assert.Equal([a.Id], removed!.Value.ChangedTrackIds); // c never had it
+        Assert.Equal([kirtan.Id], (await _t.Tracks.GetAsync(a.Id))!.CategoryIds);
+        Assert.Equal([bhajan.Id], (await _t.Tracks.GetAsync(b.Id))!.CategoryIds);
+
+        Assert.Null(await _t.Categories.SetOnTracksAsync(Guid.NewGuid(), [a.Id], true));
+        await AssertEx.ThrowsCode(ErrorCode.InvalidArgument, () => _t.Categories.SetOnTracksAsync(bhajan.Id, [c.Id, Guid.NewGuid()], true));
+        Assert.Empty((await _t.Tracks.GetAsync(c.Id))!.CategoryIds); // the transaction rolled back: c was not tagged
+        await AssertEx.ThrowsCode(ErrorCode.InvalidArgument, () => _t.Categories.SetOnTracksAsync(bhajan.Id, [b.Id, Guid.NewGuid()], false));
+        Assert.Equal([bhajan.Id], (await _t.Tracks.GetAsync(b.Id))!.CategoryIds);
+
+        var none = await _t.Categories.SetOnTracksAsync(bhajan.Id, [], true);
+        Assert.Equal((1, 0), (none!.Value.Category.TrackCount, none.Value.ChangedTrackIds.Count));
+    }
 }
 
 public sealed class TrackRepositoryTests : IAsyncLifetime

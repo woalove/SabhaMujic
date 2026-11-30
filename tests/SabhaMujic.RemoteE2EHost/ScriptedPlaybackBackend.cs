@@ -23,6 +23,7 @@ public sealed class ScriptedPlaybackBackend : IPlaybackBackend, IDisposable
     private LoopMode _loopMode = LoopMode.Off;
     private double _crossfade = 6;
     private long _revision;
+    private AudioOutputStateDto? _audioOutput = new(null, null, "Speakers (Realtek)", AudioOutputStatus.Ok);
     private DateTimeOffset _lastHeartbeat;
 
     public ScriptedPlaybackBackend(Func<Guid, double> duration, TimeProvider? clock = null)
@@ -142,6 +143,9 @@ public sealed class ScriptedPlaybackBackend : IPlaybackBackend, IDisposable
     public Task SetVolumeAsync(float volume, CancellationToken ct) => Command(() => _volume = volume);
 
     public Task SetMutedAsync(bool muted, CancellationToken ct) => Command(() => _muted = muted);
+
+    /// <summary>Simulates the service's audio output changing (e.g. Dante Virtual Soundcard lost and back): pushed like any state change.</summary>
+    public Task SetAudioOutputAsync(AudioOutputStateDto? output) => Command(() => _audioOutput = output);
 
     public Task SetLoopModeAsync(LoopMode mode, CancellationToken ct) => Command(() => _loopMode = mode);
 
@@ -335,5 +339,8 @@ public sealed class ScriptedPlaybackBackend : IPlaybackBackend, IDisposable
 
     private PlaybackStateDto Snapshot() => new(_status, _queue.Current?.TrackId, _queue.Current?.QueueItemId,
         _queue.PeekNext(_loopMode == LoopMode.RepeatQueue)?.TrackId, Position(), CurrentDuration(), _volume, _muted, _loopMode, _crossfade, null,
-        _revision, _clock.GetUtcNow());
+        _revision, _clock.GetUtcNow())
+    {
+        AudioOutput = _audioOutput,
+    };
 }

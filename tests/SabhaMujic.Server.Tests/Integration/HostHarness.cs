@@ -37,6 +37,12 @@ public sealed class HostHarness : IAsyncDisposable
 
     public SabhaHost Host { get; private set; } = null!;
 
+    /// <summary>Scripts the fake devices of each new output (runs at every start, before the host restores the choice).</summary>
+    public Action<NullRealtimeOutput>? ConfigureOutput { get; set; }
+
+    /// <summary>The running host's output (scriptable devices).</summary>
+    public NullRealtimeOutput Output => (NullRealtimeOutput)Host.Output;
+
     public ServerApplication App => Host.App;
 
     public static async Task<HostHarness> StartAsync(double speed = 10, bool remote = false)
@@ -50,7 +56,12 @@ public sealed class HostHarness : IAsyncDisposable
     {
         DataRoot = Root,
         PipeName = PipeName,
-        OutputFactory = () => new NullRealtimeOutput(Speed),
+        OutputFactory = () =>
+        {
+            var output = new NullRealtimeOutput(Speed);
+            ConfigureOutput?.Invoke(output);
+            return output;
+        },
         CallerIdentity = new FixedCallerIdentity("PC\\owner", elevated: true),
         Server = new ServerOptions { SecretHashIterations = 1_000 },
         Engine = new PlaybackEngineOptions(),
