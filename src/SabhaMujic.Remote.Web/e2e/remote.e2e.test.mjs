@@ -234,6 +234,29 @@ test('play, pause and next reflect live on both phones', { timeout: 60000 }, asy
   await helper.locator('[data-loop="SmartLoop"][aria-pressed="true"]').waitFor();
 });
 
+test('Now Playing warns when the chosen audio output is unavailable (amber) or nothing plays (danger)', { timeout: 60000 }, async () => {
+  await openTab(admin, 'now');
+  await openTab(helper, 'now');
+  for (const page of [admin, helper]) assert.equal(await page.locator('#np-output').isHidden(), true);
+
+  await host.output('fallback');
+  for (const page of [admin, helper]) {
+    await page.locator('#np-output.tag-amber', { hasText: 'Dante Virtual Soundcard unavailable · playing on Speakers (Realtek)' }).waitFor();
+  }
+  // The long pill wraps on an iPhone-width screen instead of widening the page.
+  assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
+
+  await host.output('nodevice');
+  for (const page of [admin, helper]) await page.locator('#np-output.tag-danger', { hasText: 'No audio output device' }).waitFor();
+  assert.equal(await admin.locator('#np-output.tag-amber').count(), 0);
+
+  // Dante is back: the warning goes away by itself (live push, no reload).
+  await host.output('ok');
+  for (const page of [admin, helper]) await page.locator('#np-output').waitFor({ state: 'hidden' });
+  // No output picker on the phone: choosing the device is a desktop (admin) task.
+  assert.equal(await admin.getByText('Audio output', { exact: false }).count(), 0);
+});
+
 test('the bottom navigation switches between the five screens', { timeout: 60000 }, async () => {
   const screens = [
     ['queue', 'Queue'],
