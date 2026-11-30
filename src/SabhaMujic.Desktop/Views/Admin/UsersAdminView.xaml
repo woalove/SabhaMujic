@@ -1,6 +1,7 @@
 <UserControl x:Class="SabhaMujic.Desktop.Views.Admin.UsersAdminView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SabhaMujic.Desktop.Controls">
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MaxWidth="560" />
@@ -16,8 +17,10 @@
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <Button Content="Reset password…" Command="{Binding DataContext.ResetSecretCommand, ElementName=UserList}" CommandParameter="{Binding}" />
-                                <Button Style="{StaticResource IconButton}" Foreground="{DynamicResource DangerBrush}" Content="&#xE74D;" ToolTip="Delete user" AutomationProperties.Name="Delete user"
-                                        Command="{Binding DataContext.DeleteCommand, ElementName=UserList}" CommandParameter="{Binding}" />
+                                <Button Style="{StaticResource IconButton}" Foreground="{DynamicResource DangerBrush}" ToolTip="Delete user" AutomationProperties.Name="Delete user"
+                                        Command="{Binding DataContext.DeleteCommand, ElementName=UserList}" CommandParameter="{Binding}">
+                                    <c:Icon Kind="Trash" Size="18" />
+                                </Button>
                             </StackPanel>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="{Binding UserName}" FontSize="16" FontWeight="SemiBold" />

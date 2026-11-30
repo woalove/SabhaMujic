@@ -1,0 +1,17 @@
+Icons (Themes/Icons.xaml)
+=========================
+
+No third-party icon artwork is included.
+
+- Icons that the phone remote also has (src/SabhaMujic.Remote.Web/wwwroot/js/icons.js) use the same path data, so the
+  two apps match. That set was drawn for SabhaMujic.
+- The other icons (play next, add to queue, search, edit, check, remove, tag, more, pin, mini player, expand, smart loop,
+  crossfade, audio output, warning, refresh, the window caption buttons, the admin sliders and the extra chevrons) were
+  drawn for SabhaMujic on the same 24x24 grid.
+
+The icon font previously used (Segoe MDL2 Assets, part of Windows) is no longer referenced.
+
+If an icon is ever copied from an outside set, add its name, licence and copyright notice here. For example, Lucide is
+ISC-licensed and requires the copyright and permission notice to be kept.
+
+Fonts: the Inter licence (SIL Open Font License 1.1) is in Assets/Fonts/LICENSE.txt.

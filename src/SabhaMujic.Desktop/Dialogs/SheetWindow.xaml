@@ -1,6 +1,7 @@
 <Window x:Class="SabhaMujic.Desktop.Dialogs.SheetWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SabhaMujic.Desktop.Controls"
         xmlns:admin="clr-namespace:SabhaMujic.Desktop.ViewModels.Admin;assembly=SabhaMujic.Desktop.ViewModels"
         Style="{StaticResource DialogWindow}" Width="540" WindowStartupLocation="CenterOwner"
         Title="{Binding Title}">
@@ -26,7 +27,7 @@
                 </ScrollViewer>
                 <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding NewCategoryCommand}">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" FontSize="12" Margin="0,0,8,0" />
+                        <c:Icon Kind="Plus" Size="16" Margin="0,0,8,0" VerticalAlignment="Center" />
                         <TextBlock Text="New category" />
                     </StackPanel>
                 </Button>
@@ -47,8 +48,8 @@
                 <Grid Margin="0,10,0,8">
                     <TextBox x:Name="SheetSearch" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Padding="34,6,10,6"
                              AutomationProperties.Name="Search tracks" />
-                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" Margin="12,0,0,0" HorizontalAlignment="Left"
-                               Foreground="{DynamicResource Text3Brush}" IsHitTestVisible="False" />
+                    <c:Icon Kind="Search" Size="18" Margin="10,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                            Foreground="{DynamicResource Text3Brush}" IsHitTestVisible="False" />
                     <TextBlock Text="Search titles and artists" Margin="35,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                Foreground="{DynamicResource Text3Brush}"
                                Visibility="{Binding SearchText, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}" />

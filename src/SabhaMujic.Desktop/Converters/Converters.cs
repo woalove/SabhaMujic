@@ -79,6 +79,16 @@ public sealed class PngBytesToImageConverter : IValueConverter
         throw new NotSupportedException();
 }
 
+/// <summary>A horizontal scroll offset → a negative left margin (edit mode's category cells scroll under a clip).</summary>
+public sealed class OffsetToMarginConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is double offset && double.IsFinite(offset) ? new Thickness(-offset, 0, 0, 0) : new Thickness(0);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>true → false and back (e.g. stop a popup's toggle button reacting while the popup is open).</summary>
 public sealed class InverseBoolConverter : IValueConverter
 {

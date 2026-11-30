@@ -153,7 +153,7 @@ public sealed partial class AudioOutputAdminViewModel : ViewModelBase
             }
         }
 
-        if (_saving || string.Equals(choice.DeviceId, State?.PreferredDeviceId, StringComparison.Ordinal))
+        if (_saving || !choice.IsConnected || string.Equals(choice.DeviceId, State?.PreferredDeviceId, StringComparison.Ordinal))
         {
             return;
         }
@@ -217,15 +217,29 @@ public sealed partial class AudioOutputAdminViewModel : ViewModelBase
             new(this, null, AudioOutputText.WindowsDefault, systemDefault is null ? null : $"Now: {systemDefault.Name}",
                 isConnected: true, isSelected: preferred is null),
         };
+        // The state has no active device id: match by name, for display only.
+        var active = State?.Status == AudioOutputStatus.NoDevice ? null : State?.ActiveDeviceName;
         foreach (var device in _devices)
         {
-            choices.Add(new AudioOutputChoice(this, device.Id, device.Name, device.IsSystemDefault ? "Current Windows default" : null,
+            var notes = new List<string>(2);
+            if (device.IsSystemDefault)
+            {
+                notes.Add("Current Windows default");
+            }
+
+            if (active is not null && string.Equals(device.Name, active, StringComparison.Ordinal))
+            {
+                notes.Add("Playing now");
+            }
+
+            choices.Add(new AudioOutputChoice(this, device.Id, device.Name, notes.Count == 0 ? null : string.Join(" · ", notes),
                 isConnected: true, isSelected: string.Equals(device.Id, preferred, StringComparison.Ordinal)));
         }
 
         if (preferred is not null && _devices.All(d => !string.Equals(d.Id, preferred, StringComparison.Ordinal)))
         {
             var name = State?.PreferredDeviceName ?? "The chosen device";
+            // The service refuses a device that isn't present, so this entry can't be chosen again; it only shows the choice.
             choices.Add(new AudioOutputChoice(this, preferred, $"{name} (not connected)",
                 "Plays on the Windows default until it is back", isConnected: false, isSelected: true));
         }

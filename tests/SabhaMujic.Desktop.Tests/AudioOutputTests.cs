@@ -38,7 +38,7 @@ public class AudioOutputPageTests
             _vm.Choices.Select(c => c.Name));
         Assert.Equal([null, "spk", "dvs"], _vm.Choices.Select(c => c.DeviceId));
         Assert.Equal("Now: Speakers (Realtek(R) Audio)", _vm.Choices[0].Detail);
-        Assert.Equal("Current Windows default", _vm.Choices[1].Detail);
+        Assert.Equal("Current Windows default · Playing now", _vm.Choices[1].Detail); // matched by name: no active id
         Assert.False(_vm.Choices[2].HasDetail);
         Assert.Equal([true, false, false], _vm.Choices.Select(c => c.IsSelected));
         Assert.Equal("Playing on Speakers (Realtek(R) Audio).", _vm.StatusText);
@@ -54,6 +54,8 @@ public class AudioOutputPageTests
         Assert.Equal("dvs", Assert.Single(_client.CallsTo("SetAudioOutputAsync")).Args[0]);
         Assert.Equal([false, false, true], _vm.Choices.Select(c => c.IsSelected));
         Assert.Equal("Playing on Dante Virtual Soundcard (x64).", _vm.StatusText);
+        Assert.Equal("Playing now", _vm.Choices[2].Detail);
+        Assert.Equal("Current Windows default", _vm.Choices[1].Detail);
 
         _vm.Choices[0].IsSelected = true; // back to following Windows
         Assert.Null(_client.CallsTo("SetAudioOutputAsync").Last().Args[0]);

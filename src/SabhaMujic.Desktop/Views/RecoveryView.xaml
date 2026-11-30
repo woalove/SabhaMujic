@@ -1,14 +1,14 @@
 <UserControl x:Class="SabhaMujic.Desktop.Views.RecoveryView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SabhaMujic.Desktop.Controls"
              xmlns:vm="clr-namespace:SabhaMujic.Desktop.ViewModels;assembly=SabhaMujic.Desktop.ViewModels">
     <Grid>
         <Border Style="{StaticResource Card}" Width="440" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
                     <Border Width="40" Height="40" CornerRadius="12" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="0,0,12,0">
-                        <TextBlock Style="{StaticResource Glyph}" Text="&#xEC4F;" FontSize="17" HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource AccentBrush}" />
+                        <c:Icon Kind="Mark" Size="22" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
                     </Border>
                     <TextBlock FontSize="26" VerticalAlignment="Center">
                         <Run Text="Sabha" /><Run Text="Mujic" Foreground="{DynamicResource Text2Brush}" />

@@ -44,7 +44,8 @@ public partial class App : Application
         _shell = new ShellViewModel(_client, ui, theme);
 
         var demo = _client as DemoSabhaClient;
-        var window = new MainWindow(_shell, settings, demo is null ? null : demo.SimulateConnectionLoss);
+        var window = new MainWindow(_shell, settings, demo is null ? null : demo.SimulateConnectionLoss,
+            demo is null ? null : demo.ToggleDanteAvailability);
         MainWindow = window;
         window.Show();
         if (e.Args.Any(a => string.Equals(a, RecoveryViewModel.StartupArgument, StringComparison.OrdinalIgnoreCase)))

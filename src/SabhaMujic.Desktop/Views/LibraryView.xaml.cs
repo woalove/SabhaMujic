@@ -78,4 +78,13 @@ public partial class LibraryView : UserControl
             library.AddTracksToCategoryCommand.Execute(category);
         }
     }
+
+    /// <summary>Admin: "Delete category…" on a category tab's menu (asks first; tracks stay in the library).</summary>
+    private void OnDeleteCategoryClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: CategoryItemViewModel category } && DataContext is LibraryViewModel library)
+        {
+            library.DeleteCategoryCommand.Execute(category);
+        }
+    }
 }

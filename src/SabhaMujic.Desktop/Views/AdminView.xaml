@@ -14,6 +14,9 @@
             <TabItem Header="Tracks">
                 <admin:TracksAdminView DataContext="{Binding Tracks}" />
             </TabItem>
+            <TabItem Header="Audio output">
+                <admin:AudioOutputAdminView DataContext="{Binding AudioOutput}" />
+            </TabItem>
             <TabItem Header="Administrators">
                 <admin:UsersAdminView DataContext="{Binding Users}" />
             </TabItem>

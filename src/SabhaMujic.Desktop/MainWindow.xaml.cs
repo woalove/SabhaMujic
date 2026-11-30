@@ -14,12 +14,17 @@ public partial class MainWindow : Window
     private readonly ShellViewModel _shell;
     private readonly UiSettingsStore _settingsStore;
     private readonly Action? _simulateConnectionLoss;
+    private readonly Func<bool>? _toggleDemoOutput;
     private UiSettings _settings;
     private MiniPlayerWindow? _mini;
     private bool _closing;
 
     /// <param name="simulateConnectionLoss">Demo mode only (non-null with <c>--demo</c>): Ctrl+Shift+R triggers it.</param>
-    public MainWindow(ShellViewModel shell, UiSettingsStore settingsStore, Action? simulateConnectionLoss)
+    /// <param name="toggleDemoOutput">
+    /// Demo mode only: Ctrl+Shift+D unplugs or plugs back the fake Dante Virtual Soundcard (returns true when connected),
+    /// to show the output fallback banner and the switch back.
+    /// </param>
+    public MainWindow(ShellViewModel shell, UiSettingsStore settingsStore, Action? simulateConnectionLoss, Func<bool>? toggleDemoOutput = null)
     {
         InitializeComponent();
         _shell = shell ?? throw new ArgumentNullException(nameof(shell));
@@ -31,6 +36,7 @@ public partial class MainWindow : Window
         ApplyPlacement(_settings);
 
         _simulateConnectionLoss = simulateConnectionLoss;
+        _toggleDemoOutput = toggleDemoOutput;
         if (simulateConnectionLoss is not null)
         {
             DemoBanner.Visibility = Visibility.Visible;
@@ -52,7 +58,7 @@ public partial class MainWindow : Window
     {
         var maximized = WindowState == WindowState.Maximized;
         RootGrid.Margin = maximized ? WindowFrame.MaximizedOverhang(this) : new Thickness(0);
-        MaximizeButton.Content = maximized ? "\uE923" : "\uE922";
+        MaximizeIcon.Kind = maximized ? "WindowRestore" : "WindowMaximize";
         MaximizeButton.ToolTip = maximized ? "Restore" : "Maximise";
         System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, maximized ? "Restore" : "Maximise");
     }
@@ -134,6 +140,15 @@ public partial class MainWindow : Window
         if (_simulateConnectionLoss is not null && e.Key == Key.R && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
             _simulateConnectionLoss();
+            e.Handled = true;
+            return;
+        }
+
+        if (_toggleDemoOutput is not null && e.Key == Key.D && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            _shell.StatusMessage = _toggleDemoOutput()
+                ? "Demo: the Dante Virtual Soundcard is connected again."
+                : "Demo: the Dante Virtual Soundcard was unplugged.";
             e.Handled = true;
             return;
         }
