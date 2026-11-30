@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using SabhaMujic.Audio.Output;
 using SabhaMujic.Contracts;
 using SabhaMujic.Data;
 using SabhaMujic.Data.Repositories;
@@ -31,6 +32,9 @@ public sealed class ServerDependencies
     public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
 
     public EventBroadcaster? Events { get; init; }
+
+    /// <summary>The output whose device admins choose (contract 3). Null: no devices are listed and only "follow the default" is accepted.</summary>
+    public ISelectableAudioOutput? AudioOutput { get; init; }
 }
 
 /// <summary>
@@ -74,6 +78,7 @@ public sealed class ServerApplication : IDisposable
             deps.AnalysisQueue, deps.RemoteUrls, Auth, Events, audit, Options, Clock, LoggerFactory.CreateLogger<AdminService>());
         Import = new ImportService(deps.Uploads, deps.Store, Tracks, Categories, Analysis, deps.AudioProbe, deps.AnalysisQueue, Events, audit,
             LoggerFactory.CreateLogger<ImportService>());
+        AudioOutput = new AudioOutputService(deps.AudioOutput, Settings, audit, LoggerFactory.CreateLogger<AudioOutputService>());
         Maintenance = new MaintenanceService(Sessions, Analysis, deps.Uploads, deps.AnalysisQueue, Clock,
             LoggerFactory.CreateLogger<MaintenanceService>());
         Uploads = deps.Uploads;
@@ -110,6 +115,9 @@ public sealed class ServerApplication : IDisposable
     public AdminService Admin { get; }
 
     public ImportService Import { get; }
+
+    /// <summary>Audio output device choice (admin).</summary>
+    public AudioOutputService AudioOutput { get; }
 
     public MaintenanceService Maintenance { get; }
 
@@ -148,5 +156,6 @@ public sealed class ServerApplication : IDisposable
     {
         _playback.StateChanged -= _onState;
         _playback.QueueChanged -= _onQueue;
+        AudioOutput.Dispose();
     }
 }

@@ -575,7 +575,7 @@ public sealed class WasapiOutput : ISelectableAudioOutput
     /// The wave provider for a device with <paramref name="mix"/> as its shared-mode mix format: the mix itself when the
     /// adapter can produce it (no engine conversion at all), else channels mapped at 48 kHz for the engine to resample.
     /// </summary>
-    internal static (IWaveProvider Wave, string Description) AdaptToDevice(ISampleProvider source, WaveFormat mix)
+    public static (IWaveProvider Wave, string Description) AdaptToDevice(ISampleProvider source, WaveFormat mix)
     {
         int channels = Math.Max(1, (int)mix.Channels);
         int mask = mix is WaveFormatExtensible extensible ? extensible.ChannelMask : channels switch { 1 => 0x4, 2 => 0x3, _ => 0 };

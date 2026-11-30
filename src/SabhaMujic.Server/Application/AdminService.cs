@@ -94,6 +94,39 @@ public sealed class AdminService
         return category;
     }
 
+    /// <summary>
+    /// Adds or removes the category on just these tracks (contract 3; edit mode's tick boxes and bulk actions). Same
+    /// notification policy as <see cref="SetCategoryTracksAsync"/>: a <see cref="LibraryChangeKind.TrackUpdated"/> for
+    /// each track that actually changed plus one <see cref="LibraryChangeKind.CategoriesChanged"/> for the new count, and
+    /// the engine is not involved. A repeat that changes nothing raises no events (it is still audited); an empty list is
+    /// a complete no-op once the category is known to exist.
+    /// </summary>
+    public async Task<CategoryDto> SetCategoryOnTracksAsync(CallerContext caller, Guid categoryId, IReadOnlyList<Guid> trackIds, bool assigned,
+        CancellationToken ct)
+    {
+        Errors.RequireNotNull(trackIds, "trackIds");
+        var (category, changed) = await _categories.SetOnTracksAsync(categoryId, trackIds, assigned, ct).ConfigureAwait(false)
+            ?? throw Errors.CategoryNotFound();
+        if (trackIds.Count == 0)
+        {
+            return category;
+        }
+
+        foreach (var trackId in changed)
+        {
+            _events.PublishLibraryChanged(new LibraryChangedDto(LibraryChangeKind.TrackUpdated, trackId));
+        }
+
+        if (changed.Count > 0)
+        {
+            _events.PublishLibraryChanged(new LibraryChangedDto(LibraryChangeKind.CategoriesChanged, categoryId));
+        }
+
+        await _audit.WriteAsync(caller, assigned ? "category.add_tracks" : "category.remove_tracks", "category:" + categoryId,
+            $"requested={trackIds.Distinct().Count()} changed={changed.Count} tracks={category.TrackCount}").ConfigureAwait(false);
+        return category;
+    }
+
     public async Task DeleteCategoryAsync(CallerContext caller, Guid categoryId, CancellationToken ct)
     {
         if (!await _categories.DeleteAsync(categoryId, ct).ConfigureAwait(false))
